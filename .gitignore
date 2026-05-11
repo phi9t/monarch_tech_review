@@ -193,8 +193,10 @@ coverage.xml
 .pytest_cache/
 cover/
 
-# VSCode
-.vscode/
+# VSCode / Cursor (commit shared workspace defaults; ignore other local files)
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
 
 # wandb
 wandb/

@@ -1,6 +1,7 @@
 # Repository Guidelines
 
 ## Project Structure & Module Organization
+- `third_party/monarch`: Git submodule for **[Monarch](https://github.com/meta-pytorch/monarch)** sources (pinned to release **v0.4.1**). Run `git submodule update --init --recursive` after clone. The Python package is still **`torchmonarch`** from PyPI at the same version.
 - `notebooks/`: Primary marimo notebooks (`01_...py` through `08_...py`) for the presentation flow; keep filenames numeric and topic-based (example: `09_new_topic.py`).
 - `src/`: Reusable Python modules.
 - `src/monarch_utils/`: service registry and routing utilities.
@@ -8,6 +9,18 @@
 - `src/rl_primitives.py`: shared RL dataclasses used across notebooks.
 - `scripts/`: operational scripts (`export_html.sh`, benchmark/eval runners, sanity tests).
 - `docs/`: generated HTML exports for GitHub Pages; treat as build artifacts from notebooks.
+- `.vscode/`: committed [`extensions.json`](.vscode/extensions.json) and [`settings.json`](.vscode/settings.json) (marimo + Python defaults for Cursor/VS Code); other paths under `.vscode/` stay gitignored.
+
+## Bumping Monarch (`torchmonarch` + submodule)
+
+When aligning this repo with a new **Monarch release** (example: PyPI `torchmonarch==0.4.1` and git tag `v0.4.1` on [meta-pytorch/monarch](https://github.com/meta-pytorch/monarch)):
+
+1. Set **`torchmonarch==<version>`** in [`pyproject.toml`](pyproject.toml). Adjust **`torch==...`** only if release notes or Zephyr Spack require it; keep Zephyr’s rule of not installing conflicting CUDA wheels in `.venv`.
+2. In **`third_party/monarch`**: `git fetch origin && git checkout <tag>` (detached HEAD at release commit).
+3. **Hygiene**: In `notebooks/` and `scripts/` (excluding `third_party/`), avoid `monarch._src` in presentation code; use **`is_ibverbs_available()`** / **`get_rdma_backend()`** instead of deprecated **`is_rdma_available()`** where RDMA capability is checked. For HF-heavy notebooks (**`05`**, **`08`**), set **`MONARCH_PRESENTATION_OFFLINE_HF=1`** only when you rely on a pre-populated HuggingFace cache (otherwise leave unset so exports and first runs can download).
+4. Extend [`tests/monarch/test_capability_guards.py`](tests/monarch/test_capability_guards.py) if notebooks import new symbols.
+5. On Zephyr: **`./scripts/zephyr_uv_sync.sh`** then **`./scripts/zephyr_uv_run.sh pytest`** (and GPU-marked tests as available).
+6. Regenerate GitHub Pages artifacts: **`./scripts/export_html.sh`** (or **`./scripts/zephyr_uv_run.sh`** … per [`CLAUDE.md`](CLAUDE.md)).
 
 ## Zephyr Container Infra Workflow
 - Execute repository commands through Zephyr container infra, not directly on the host.
@@ -23,7 +36,7 @@
 - `./scripts/zephyr_uv_sync.sh`: sync `.venv` while reusing Zephyr-provided packages.
 - `./scripts/zephyr_uv_run.sh marimo edit notebooks/01_history_and_vision.py`: open notebook in interactive edit mode.
 - `./scripts/zephyr_uv_run.sh marimo run notebooks/01_history_and_vision.py`: run notebook as read-only app.
-- `./scripts/export_html.sh`: export all notebooks to `docs/` and refresh `docs/index.html`.
+- `./scripts/export_html.sh`: export all notebooks to `docs/` and refresh `docs/index.html`. During export, HuggingFace is online by default; **`MARIMO_NOTEBOOK_EXPORT=1`** (default) skips long live SPMD cells in `02_interactive_devx.py` — set `MARIMO_NOTEBOOK_EXPORT=0` to run them.
 - `./scripts/zephyr_uv_run.sh pytest`: run Python tests and script-based test files.
 - `./scripts/zephyr_uv_run.sh ruff check .` and `./scripts/zephyr_uv_run.sh ruff format .`: lint and format code.
 
