@@ -9,8 +9,9 @@
 # Env:
 #   MONARCH_VENDOR_WHEEL_ONLY — if 1: skip compiling; install wheel only.
 #   MONARCH_REQUIRE_SOURCE — if 1: do not fall back to the wheel when `uv sync` fails (exit non-zero).
-#   MONARCH_APPLY_SETUP_OVERLAY — if 1: tweak third_party/monarch/setup.py for MONARCH_RUST_THREADS (-Zthreads) before compiling.
-#   MONARCH_RUST_THREADS — only honoured when MONARCH_APPLY_SETUP_OVERLAY=1 (default 1 in this script for convenience).
+#   MONARCH_APPLY_SETUP_OVERLAY — default 1: rewrite setup.py so MONARCH_RUST_THREADS controls -Zthreads (upstream hard-codes 16).
+#       Set to 0 to leave submodule setup.py untouched (then MONARCH_RUST_THREADS has no effect).
+#   MONARCH_RUST_THREADS — passed through setup.py when overlay is on (default 1 here to ease flaky proc-macro builds).
 #   CARGO_BUILD_JOBS — default 1 before `uv sync` / Cargo (helps some flaky rustc / proc-macro jobs).
 #   RUSTUP_TOOLCHAIN — submodule default nightly-2026-01-18 if unset (see third_party/monarch/rust-toolchain).
 #   TORCHMONARCH_PIP_SPEC — override wheel spec (default: pinned version from ../../pyproject.toml).
@@ -45,11 +46,10 @@ export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-1}"
 # Monarch upstream pins nightly-2026-01-18; honor unless caller overrides.
 export RUSTUP_TOOLCHAIN="${RUSTUP_TOOLCHAIN:-nightly-2026-01-18}"
 
-cd "${MONARCH_DIR}"
+# Without this, Monarch setup.py ignores MONARCH_RUST_THREADS (always -Zthreads=16).
+export MONARCH_APPLY_SETUP_OVERLAY="${MONARCH_APPLY_SETUP_OVERLAY:-1}"
 
-if [[ "${MONARCH_APPLY_SETUP_OVERLAY:-0}" == "1" ]]; then
-  python3 "${ROOT}/scripts/vendor_monarch/setup_rust_threads_overlay.py" "${MONARCH_DIR}/setup.py"
-fi
+cd "${MONARCH_DIR}"
 
 wheel_only() {
   echo "Installing ${TORCHMONARCH_PIP_SPEC} into ${MONARCH_DIR}/.venv …"
@@ -64,6 +64,10 @@ if [[ "${MONARCH_VENDOR_WHEEL_ONLY:-0}" == "1" ]]; then
   exit 0
 fi
 
+if [[ "${MONARCH_APPLY_SETUP_OVERLAY}" == "1" ]]; then
+  python3 "${ROOT}/scripts/vendor_monarch/setup_rust_threads_overlay.py" "${MONARCH_DIR}/setup.py"
+fi
+
 if uv sync "$@"; then
   echo "ok: editable source install (USE_TENSOR_ENGINE=0)"
   uv run python -c "from monarch import actor; print('smoke:', 'monarch.actor import OK')"
@@ -73,7 +77,8 @@ fi
 echo "error: editable install via uv sync failed." >&2
 echo "hints (see patches/monarch_vendor/README.md \"Source builds and zvariant\"):" >&2
 echo "  - Use wheel: MONARCH_VENDOR_WHEEL_ONLY=1 ./scripts/build_vendored_monarch_without_tensor_engine.sh" >&2
-echo "  - Optional setup.py overlay: MONARCH_APPLY_SETUP_OVERLAY=1 (uses scripts/vendor_monarch/setup_rust_threads_overlay.py)." >&2
+echo "  - Stale rustc incremental artifacts: (cd third_party/monarch && cargo clean) then rerun this script." >&2
+echo "  - Setup overlay is on by default; disable with MONARCH_APPLY_SETUP_OVERLAY=0 if you must keep setup.py pristine." >&2
 echo "  - Try another Rust via RUSTUP_TOOLCHAIN=… (upstream uses nightly matching third_party/monarch/rust-toolchain)." >&2
 
 if [[ "${MONARCH_REQUIRE_SOURCE:-0}" == "1" ]]; then

@@ -48,7 +48,13 @@ Upstream: `USE_TENSOR_ENGINE=0 uv sync` in `third_party/monarch/` (Rust nightly 
 
 ### Source builds and `zvariant`
 
-On several hosts the **editable** setuptools-rust step fails compiling **crates.io `zvariant` 5.11.x** alongside **`zbus`**, typically with errors like **`E0463`** / “can't find crate for `zvariant_derive`” or follow-on “cannot determine resolution for the import” / **`#[zvariant(...)]`** not found. Those come from rustc’s resolution of **`extern crate self as zvariant`** interacting with **`zvariant_derive`** helper attributes (not from `USE_TENSOR_ENGINE=0` alone).
+On several hosts the **editable** setuptools-rust step fails compiling **crates.io `zvariant` 5.11.x** alongside **`zbus`**. Two classes of failure showed up while debugging this repo (neither is specific to `USE_TENSOR_ENGINE=0`):
+
+1. **Edition 2024 derive-helper resolution** — `zvariant` ships **`extern crate self as zvariant;`** (for macros that expand to `::zvariant::…`) alongside **`#[zvariant(signature = …)]`** on `FilePath`'s **`#[derive(Type, …)]`**. On Rust nightly **1.94** through stable **1.95** tested here, rustc then reports **`cannot find attribute zvariant`** (it binds the helper name to the crate alias instead of the derive helper). Fixing that needs an upstream rustc or zvariant/zbus adjustment, not a Monarch-only flag.
+
+2. **Proc-macro `E0463` (“can't find crate for `zvariant_derive`”)** — setuptools output often shows **`pub use zvariant_derive::{…};`** failing first; on **Nix-installed** toolchains mixed with a **vendor `/lib`** GNU libc, verifying the failure with **`ctypes.CDLL`** on **`target/.../libzvariant_derive-*.so`** can reveal a **`GLIBC_2.xx` not found** loader problem (rustc’s `ldd` may resolve libc via Nix while another dynamic loader resolves `/lib/x86_64-linux-gnu/libc.so.6`). Builds are most reliable inside a **single** consistent userspace (**Zephyr** image, plain manylinux-aligned host, or a full **Nix** devshell) so the rustc you run and the libc that loads proc-macros agree.
+
+Scroll setuptools output for **`cannot find attribute `zvariant`**, **`error[E0463]`**, or **`GLIBC`** lines above the `cargo rustc … monarch_extension/Cargo.toml` summary when diagnosing.
 
 Mitigations maintained in-repo:
 
@@ -56,6 +62,7 @@ Mitigations maintained in-repo:
 |------|----------------|
 | **Reliable Monarch import for actors / labs** | `MONARCH_VENDOR_WHEEL_ONLY=1 ./scripts/build_vendored_monarch_without_tensor_engine.sh` (pins `torchmonarch` version from repo root **`pyproject.toml`**) |
 | **Force editable source; fail if compile breaks** | `MONARCH_REQUIRE_SOURCE=1 ./scripts/build_vendored_monarch_without_tensor_engine.sh` |
-| **(Optional) Tune `-Zthreads` in `setup.py` before compiling** | `MONARCH_APPLY_SETUP_OVERLAY=1` plus optional **`MONARCH_RUST_THREADS=1`** (uses [`setup_rust_threads_overlay.py`](../../scripts/vendor_monarch/setup_rust_threads_overlay.py)); dirty `setup.py` until `git checkout -- setup.py` in the submodule |
+| **Tune `-Zthreads` via `setup.py` before compiling** | [`build_vendored_monarch_without_tensor_engine.sh`](../../scripts/build_vendored_monarch_without_tensor_engine.sh) applies [`setup_rust_threads_overlay.py`](../../scripts/vendor_monarch/setup_rust_threads_overlay.py) **by default** (`MONARCH_APPLY_SETUP_OVERLAY=1`), with **`MONARCH_RUST_THREADS` default `1`**. Set **`MONARCH_APPLY_SETUP_OVERLAY=0`** to keep submodule `setup.py` untouched (upstream stays at **`-Zthreads=16`**). Reset accidental edits with **`git checkout -- setup.py`** under **`third_party/monarch/`**. Pair **`CARGO_BUILD_JOBS=1`** (script default) when chasing flaky proc-macro builds. |
+| **Stale incremental / flaky proc-macro artifacts** | `(cd third_party/monarch && cargo clean)` then rerun the build script. |
 
 Track upstream Monarch / dbus2 toolchain fixes; regenerate optional patches after bumping `third_party/monarch` pins.
