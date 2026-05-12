@@ -19,7 +19,7 @@ Run with: uv run marimo edit notebooks/08_rl_e2e.py
 
 import marimo
 
-__generated_with = "0.19.9"
+__generated_with = "0.23.5"
 app = marimo.App(width="medium")
 
 
@@ -34,9 +34,10 @@ def _():
 def _():
     # Environment setup for Monarch subprocesses
     import os
-    os.environ["TOKENIZERS_PARALLELISM"] = "false"
-    os.environ["HF_HUB_OFFLINE"] = "1"
-    os.environ["TRANSFORMERS_OFFLINE"] = "1"
+    # Zephyr / air-gapped: `export MONARCH_PRESENTATION_OFFLINE_HF=1` before marimo.
+    if os.environ.get("MONARCH_PRESENTATION_OFFLINE_HF") == "1":
+        os.environ["HF_HUB_OFFLINE"] = "1"
+        os.environ["TRANSFORMERS_OFFLINE"] = "1"
     # Note: CUDA_VISIBLE_DEVICES is set per-actor in setup()
     # Note: PYTORCH_ALLOC_CONF is set at module level for RDMA
 
@@ -91,8 +92,8 @@ def _():
 
     # RDMA imports (with fallback)
     try:
-        from monarch.rdma import RDMABuffer, is_rdma_available
-        _rdma_available = is_rdma_available()
+        from monarch.rdma import RDMABuffer, is_ibverbs_available
+        _rdma_available = is_ibverbs_available()
     except Exception:
         RDMABuffer = None
         _rdma_available = False
@@ -320,7 +321,7 @@ def _(Actor, Trajectory, deque, endpoint, random):
             return random.sample(list(self.buffer), n)
 
         @endpoint
-        def size(self) -> int:
+        def buffer_len(self) -> int:
             return len(self.buffer)
 
         @endpoint
@@ -1179,7 +1180,19 @@ def _(
                 pass  # Best-effort cleanup
         print("[TEARDOWN] All actors stopped.")
 
-    actors = setup_actors()
+    import os as _os
+
+    if _os.environ.get("MARIMO_NOTEBOOK_EXPORT") == "1":
+        print("[SETUP] Skipping actor spawn during static HTML export.")
+        actors = {
+            "trainer": None,
+            "buffer": None,
+            "generators": None,
+            "zorplex_svc": None,
+            "_proc_meshes": [],
+        }
+    else:
+        actors = setup_actors()
     return (
         BATCH_SIZE,
         NUM_GENERATORS,
@@ -1204,8 +1217,25 @@ def _(mo):
 
 @app.cell
 def _(actors, mo):
-    print("Evaluating pre-training baseline...")
-    pre_eval = actors["trainer"].evaluate_zorplex.call_one(num_samples=10, seed=42).get()
+    if actors["trainer"] is None:
+        print("Skipping pre-training eval during static HTML export.")
+        pre_eval = {
+            "accuracy": 0.0,
+            "correct": 0,
+            "total": 10,
+            "avg_turns": 0.0,
+            "avg_tools": 0.0,
+            "format_rate": 0.0,
+            "failure_modes": {
+                "success": 0,
+                "wrong_format": 0,
+                "tool_spam": 0,
+                "wrong_answer": 0,
+            },
+        }
+    else:
+        print("Evaluating pre-training baseline...")
+        pre_eval = actors["trainer"].evaluate_zorplex.call_one(num_samples=10, seed=42).get()
 
     mo.md(f"""
     ### Pre-Training Results
@@ -1238,19 +1268,26 @@ def _(actors, mo):
 
 @app.cell
 def _(actors, mo):
-    # Generate one example trajectory so the reader can see what the pipeline produces
-    _gen = actors["generators"].slice(procs=0)
-    _example_traj = _gen.generate_trajectory.call_one().get()
+    if actors["generators"] is None:
+        _ = mo.md(
+            r"""
+            ### Example Trajectory
 
-    _status = "Correct" if _example_traj.is_correct else "Wrong"
-    _reward = _example_traj.reward
+            Skipped during static HTML export (no spawned generators).
+            """
+        )
+    else:
+        _gen = actors["generators"].slice(procs=0)
+        _example_traj = _gen.generate_trajectory.call_one().get()
 
-    # Truncate long responses for display
-    _resp_display = _example_traj.response_text[:500]
-    if len(_example_traj.response_text) > 500:
-        _resp_display += "..."
+        _status = "Correct" if _example_traj.is_correct else "Wrong"
+        _reward = _example_traj.reward
 
-    mo.md(f"""
+        _resp_display = _example_traj.response_text[:500]
+        if len(_example_traj.response_text) > 500:
+            _resp_display += "..."
+
+        _ = mo.md(f"""
     ### Example Trajectory
 
     Here's what a single generation looks like -- this is the data unit flowing
@@ -1474,7 +1511,7 @@ def _(
         while train_steps_done < NUM_STEPS:
             # Wait for enough samples
             while True:
-                size = buffer.size.call_one().get()
+                size = buffer.buffer_len.call_one().get()
                 if size >= BATCH_SIZE:
                     break
                 time.sleep(0.02)
@@ -1516,16 +1553,42 @@ def _(
 
 
 @app.cell
-def _(actors, run_sync_loop):
-    sync_stats = run_sync_loop(actors)
-    print(f"\nSync complete: {sync_stats.wall_time:.2f}s, "
-          f"{sync_stats.total_generations} generations, "
-          f"{sync_stats.gens_per_second:.2f} gens/s")
+def _(NUM_GENERATORS, NUM_STEPS, TimingStats, actors, run_sync_loop):
+    import os as _os
 
-    # Evaluate immediately after sync training
-    print("Evaluating post-sync performance...")
-    sync_post_eval = actors["trainer"].evaluate_zorplex.call_one(num_samples=10, seed=42).get()
-    print(f"Post-sync accuracy: {sync_post_eval['accuracy']:.0%}")
+    if _os.environ.get("MARIMO_NOTEBOOK_EXPORT") == "1":
+        print("Skipping sync training loop during static HTML export.")
+        sync_stats = TimingStats(
+            mode="SYNC",
+            num_generators=NUM_GENERATORS,
+            num_steps=NUM_STEPS,
+            total_generations=0,
+            wall_time=1.0,
+        )
+        sync_post_eval = {
+            "accuracy": 0.0,
+            "correct": 0,
+            "total": 10,
+            "avg_turns": 0.0,
+            "avg_tools": 0.0,
+            "format_rate": 0.0,
+            "failure_modes": {
+                "success": 0,
+                "wrong_format": 0,
+                "tool_spam": 0,
+                "wrong_answer": 0,
+            },
+        }
+    else:
+        sync_stats = run_sync_loop(actors)
+        print(f"\nSync complete: {sync_stats.wall_time:.2f}s, "
+              f"{sync_stats.total_generations} generations, "
+              f"{sync_stats.gens_per_second:.2f} gens/s")
+
+        # Evaluate immediately after sync training
+        print("Evaluating post-sync performance...")
+        sync_post_eval = actors["trainer"].evaluate_zorplex.call_one(num_samples=10, seed=42).get()
+        print(f"Post-sync accuracy: {sync_post_eval['accuracy']:.0%}")
     return sync_post_eval, sync_stats
 
 
@@ -1542,24 +1605,57 @@ def _(mo):
 
 
 @app.cell
-def _(actors, run_async_loop, setup_actors, teardown_actors):
-    # Tear down sync actors to free GPU memory
-    teardown_actors(actors)
+def _(
+    NUM_GENERATORS,
+    NUM_STEPS,
+    TimingStats,
+    actors,
+    run_async_loop,
+    setup_actors,
+    teardown_actors,
+):
+    import os as _os
 
-    # Re-spawn everything so async starts from the same untrained baseline
-    print("Re-spawning actors for async run...")
-    async_actors = setup_actors()
-    print("Actors re-initialized. Starting async loop...")
+    if _os.environ.get("MARIMO_NOTEBOOK_EXPORT") == "1":
+        print("Skipping async training loop during static HTML export.")
+        async_stats = TimingStats(
+            mode="ASYNC",
+            num_generators=NUM_GENERATORS,
+            num_steps=NUM_STEPS,
+            total_generations=0,
+            wall_time=1.0,
+        )
+        async_post_eval = {
+            "accuracy": 0.0,
+            "correct": 0,
+            "total": 10,
+            "avg_turns": 0.0,
+            "avg_tools": 0.0,
+            "format_rate": 0.0,
+            "failure_modes": {
+                "success": 0,
+                "wrong_format": 0,
+                "tool_spam": 0,
+                "wrong_answer": 0,
+            },
+        }
+    else:
+        teardown_actors(actors)
 
-    async_stats = run_async_loop(async_actors)
-    print(f"\nAsync complete: {async_stats.wall_time:.2f}s, "
-          f"{async_stats.total_generations} generations, "
-          f"{async_stats.gens_per_second:.2f} gens/s")
+        print("Re-spawning actors for async run...")
+        async_actors = setup_actors()
+        print("Actors re-initialized. Starting async loop...")
 
-    # Evaluate immediately after async training
-    print("Evaluating post-async performance...")
-    async_post_eval = async_actors["trainer"].evaluate_zorplex.call_one(num_samples=10, seed=42).get()
-    print(f"Post-async accuracy: {async_post_eval['accuracy']:.0%}")
+        async_stats = run_async_loop(async_actors)
+        print(
+            f"\nAsync complete: {async_stats.wall_time:.2f}s, "
+            f"{async_stats.total_generations} generations, "
+            f"{async_stats.gens_per_second:.2f} gens/s"
+        )
+
+        print("Evaluating post-async performance...")
+        async_post_eval = async_actors["trainer"].evaluate_zorplex.call_one(num_samples=10, seed=42).get()
+        print(f"Post-async accuracy: {async_post_eval['accuracy']:.0%}")
     return async_post_eval, async_stats
 
 
@@ -1895,11 +1991,6 @@ def _(mo):
 
     **Previous:** [NB07b — RDMA Deep Dive](./07b_weight_sync_deep_dive.html)
     """)
-    return
-
-
-@app.cell
-def _():
     return
 
 

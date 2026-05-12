@@ -1,6 +1,6 @@
 import marimo
 
-__generated_with = "0.19.9"
+__generated_with = "0.23.5"
 app = marimo.App(width="medium")
 
 
@@ -13,9 +13,7 @@ def _():
 
 @app.cell
 def _():
-    # Shared imports for the notebook
-    import torch
-    from monarch.actor import Actor, endpoint, current_rank, this_host
+    from monarch.actor import this_host
 
     return (this_host,)
 
@@ -167,32 +165,31 @@ def _(mo):
 @app.cell
 def _(this_host):
     import os as _os
+
     from monarch.spmd import SPMDActor
 
-    _GPUS_PER_HOST = 4
-    _TRAIN_SCRIPT = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "train.py")
+    if _os.environ.get("MARIMO_NOTEBOOK_EXPORT") == "1":
+        print("Skipping SPMDActor + train.py demo during static HTML export.")
+    else:
+        _GPUS_PER_HOST = 4
+        _TRAIN_SCRIPT = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "train.py")
 
-    # Spawn processes on the local host
-    local_proc_mesh = this_host().spawn_procs(per_host={"gpus": _GPUS_PER_HOST})
+        # Spawn processes on the local host
+        local_proc_mesh = this_host().spawn_procs(per_host={"gpus": _GPUS_PER_HOST})
 
-    # Spawn SPMDActor — it configures torch elastic env vars automatically
-    spmd_actors = local_proc_mesh.spawn("_SPMDActor", SPMDActor)
+        # Spawn SPMDActor — it configures torch elastic env vars automatically
+        spmd_actors = local_proc_mesh.spawn("_SPMDActor", SPMDActor)
 
-    # Get master address/port from the first actor
-    first_values = dict.fromkeys(local_proc_mesh._labels, 0)
-    master_addr, master_port = (
-        spmd_actors.slice(**first_values).get_host_port.call_one(None).get()
-    )
+        # Get master address/port from the first actor
+        first_values = dict.fromkeys(local_proc_mesh._labels, 0)
+        master_addr, master_port = (
+            spmd_actors.slice(**first_values).get_host_port.call_one(None).get()
+        )
 
-    # Execute training script across all processes
-    spmd_actors.main.call(master_addr, master_port, [_TRAIN_SCRIPT]).get()
+        # Execute training script across all processes
+        spmd_actors.main.call(master_addr, master_port, [_TRAIN_SCRIPT]).get()
 
-    print("DDP training completed!")
-    return
-
-
-@app.cell
-def _():
+        print("DDP training completed!")
     return
 
 
@@ -211,24 +208,32 @@ def _(mo):
 @app.cell
 def _():
     import os as _os
+    import shutil
+
     from monarch.job.spmd import serve
 
     _GPUS_PER_HOST = 4
     _TRAIN_SCRIPT = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "train.py")
 
-    # serve() allocates hosts and launches workers (slow, one time)
-    job = serve(
-        [
-            "torchrun",
-            f"--nproc-per-node={_GPUS_PER_HOST}",
-            "--standalone",
-            _TRAIN_SCRIPT,
-        ],
-        scheduler="local_cwd",
-    )
-
-    # run_spmd() executes the training script on the reserved hosts
-    job.run_spmd()
+    job = None
+    if _os.environ.get("MARIMO_NOTEBOOK_EXPORT") == "1":
+        print("Skipping serve()+run_spmd() during static HTML export.")
+    elif shutil.which("torchrun") is None:
+        print(
+            "Skipping serve()+run_spmd(): `torchrun` not on PATH "
+            "(install a full PyTorch env so `torchrun` is available, e.g. Zephyr/venv)."
+        )
+    else:
+        job = serve(
+            [
+                "torchrun",
+                f"--nproc-per-node={_GPUS_PER_HOST}",
+                "--standalone",
+                _TRAIN_SCRIPT,
+            ],
+            scheduler="local_cwd",
+        )
+        job.run_spmd()
     return (job,)
 
 
@@ -245,7 +250,8 @@ def _(mo):
 @app.cell
 def _(job):
     # After editing train.py, just re-run on the same hosts
-    job.run_spmd()
+    if job is not None:
+        job.run_spmd()
     return
 
 
@@ -255,7 +261,7 @@ def _(mo):
     You can also reload a cached job from a previous session:
 
     ```python
-    from monarch.job.spmd import job_load
+    from monarch.job import job_load
 
     job = job_load(".monarch/job_state.pkl")
     job.run_spmd()  # runs on same reserved hosts

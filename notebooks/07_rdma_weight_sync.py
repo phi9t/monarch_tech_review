@@ -1,12 +1,13 @@
 import marimo
 
-__generated_with = "0.19.7"
+__generated_with = "0.23.5"
 app = marimo.App(width="medium")
 
 
 @app.cell
 def _():
     import marimo as mo
+
     return (mo,)
 
 
@@ -16,13 +17,14 @@ def _():
     import time
     import torch
     from monarch.actor import Actor, endpoint, this_host, current_rank
-    from monarch.rdma import RDMABuffer, is_rdma_available
+    from monarch.rdma import RDMABuffer, is_ibverbs_available
+
     return (
         Actor,
         RDMABuffer,
         current_rank,
         endpoint,
-        is_rdma_available,
+        is_ibverbs_available,
         this_host,
         torch,
     )
@@ -351,7 +353,7 @@ def _(mo):
 
 
 @app.cell
-def _(Actor, RDMABuffer, endpoint, is_rdma_available, this_host, torch):
+def _(Actor, RDMABuffer, endpoint, is_ibverbs_available, this_host, torch):
     # Measure actual size of RDMABuffer handles
     import pickle
 
@@ -371,7 +373,7 @@ def _(Actor, RDMABuffer, endpoint, is_rdma_available, this_host, torch):
         print("\n→ Handle size is O(1) regardless of tensor size!")
 
     try:
-        if not is_rdma_available():
+        if not is_ibverbs_available():
             show_fallback_sizes()
         else:
             class BufferSizeDemo(Actor):
@@ -498,7 +500,7 @@ def _(mo):
 
 
 @app.cell
-def _(Actor, RDMABuffer, endpoint, is_rdma_available, this_host, torch):
+def _(Actor, RDMABuffer, endpoint, is_ibverbs_available, this_host, torch):
     # Simple trainer → generator weight sync demo
 
     def show_fallback_demo():
@@ -512,7 +514,7 @@ def _(Actor, RDMABuffer, endpoint, is_rdma_available, this_host, torch):
         print("\n→ Zero-copy, one-sided, no serialization overhead")
 
     try:
-        if not is_rdma_available():
+        if not is_ibverbs_available():
             show_fallback_demo()
         else:
             class Sender(Actor):
@@ -1123,6 +1125,7 @@ def _():
             f'{table_str}'
             f'</div>'
         )
+
     return compute_shard_metadata, compute_transfer_plan, render_resharding_svg
 
 
@@ -1270,7 +1273,7 @@ def _(
     RDMABuffer,
     current_rank,
     endpoint,
-    is_rdma_available,
+    is_ibverbs_available,
     this_host,
     torch,
 ):
@@ -1284,7 +1287,7 @@ def _(
         print("  Both run independently, no blocking!")
 
     try:
-        if not is_rdma_available():
+        if not is_ibverbs_available():
             show_fallback()
         else:
             class Trainer(Actor):

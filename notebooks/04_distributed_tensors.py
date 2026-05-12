@@ -1,6 +1,6 @@
 import marimo
 
-__generated_with = "0.19.9"
+__generated_with = "0.23.5"
 app = marimo.App(width="medium")
 
 
@@ -127,16 +127,25 @@ def _(mo):
 
 @app.cell
 def _(mesh, monarch, t, torch):
-    try:
-        with mesh.activate():
-            big_w = torch.rand(4, 1024 * 1024 * 1024 * 1024 * 8, device="cuda")
-            v = t @ big_w
-            monarch.show(v)
-    except Exception:
-        import traceback
-        traceback.print_exc()
+    import os as _os
 
-    print("RECOVERED!")
+    if _os.environ.get("MARIMO_NOTEBOOK_EXPORT") == "1":
+        print("Skipping OOM recovery demo during static HTML export.")
+    else:
+        try:
+            with mesh.activate():
+                # Absurd width (will fail on any real GPU) — Monarch keeps workers alive after the error.
+                big_w = torch.rand(4, 1024 * 1024 * 1024 * 1024 * 8, device="cuda")
+                v = t @ big_w
+                monarch.show(v)
+        except BaseException as exc:
+            if isinstance(exc, (KeyboardInterrupt, SystemExit)):
+                raise
+            import traceback
+
+            traceback.print_exc()
+
+        print("RECOVERED!")
     return
 
 
@@ -150,17 +159,26 @@ def _(mo):
 
 @app.cell
 def _(mesh, monarch, torch):
-    N = 1
-    while True:
-        try:
-            with mesh.activate():
-                batch = torch.rand(N, 1024 * 1024 * 1024, device="cuda")
-            monarch.inspect(batch.sum())
-            N = 2 * N
-            print(f"at least 2**{N} elements work")
-        except Exception:
-            print(f"max is 2**{N} elements")
-            break
+    import os as _os
+
+    if _os.environ.get("MARIMO_NOTEBOOK_EXPORT") == "1":
+        print("Skipping batch size search demo during static HTML export.")
+    else:
+        N = 1
+        last_good = 0
+        for _ in range(40):
+            try:
+                with mesh.activate():
+                    batch = torch.rand(N, 1024 * 1024 * 1024, device="cuda")
+                monarch.inspect(batch.sum())
+                last_good = N
+                N *= 2
+                print(f"at least {last_good} rows x 1Gi cols still work")
+            except BaseException as exc:
+                if isinstance(exc, (KeyboardInterrupt, SystemExit)):
+                    raise
+                print(f"stopped at N={N} (last good rows: {last_good})")
+                break
     return
 
 
@@ -209,8 +227,8 @@ def _(this_host, torch):
     print(remote_mesh.to_table())
     with remote_mesh.activate():
         eg = torch.rand(3, 4, device="cuda")
-        rgpu = eg.reduce("gpu", "sum")
-        rhost = eg.reduce("host", "sum")
+        _ = eg.reduce("gpu", "sum")
+        _ = eg.reduce("host", "sum")
     return (remote_mesh,)
 
 
@@ -350,7 +368,7 @@ def _(mo):
 
 @app.cell
 def _(monarch):
-    main = monarch.get_active_stream()
+    _ = monarch.get_active_stream()
     comms = monarch.Stream("comms")
     return (comms,)
 

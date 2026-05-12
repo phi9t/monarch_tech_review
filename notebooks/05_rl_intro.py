@@ -1,6 +1,6 @@
 import marimo
 
-__generated_with = "0.19.9"
+__generated_with = "0.23.5"
 app = marimo.App(width="medium")
 
 
@@ -44,25 +44,32 @@ def _(mo):
 @app.cell
 def _():
     import os
+
     os.environ["CUDA_VISIBLE_DEVICES"] = "0"
-    os.environ["HF_HUB_OFFLINE"] = "1"
+    if os.environ.get("MONARCH_PRESENTATION_OFFLINE_HF") == "1":
+        os.environ["HF_HUB_OFFLINE"] = "1"
 
     import torch
-    from transformers import AutoModelForCausalLM, AutoTokenizer
 
     MODEL_NAME = "Qwen/Qwen2.5-0.5B-Instruct"
 
-    print(f"Loading {MODEL_NAME}...")
-    tokenizer = AutoTokenizer.from_pretrained(MODEL_NAME)
+    if os.environ.get("MARIMO_NOTEBOOK_EXPORT") == "1":
+        print(f"Skipping {MODEL_NAME} load during static HTML export.")
+        device, model, tokenizer = "cpu", None, None
+    else:
+        from transformers import AutoModelForCausalLM, AutoTokenizer
 
-    device = "cuda" if torch.cuda.is_available() else "cpu"
-    model = AutoModelForCausalLM.from_pretrained(
-        MODEL_NAME,
-        torch_dtype=torch.float16 if device == "cuda" else torch.float32,
-        device_map="auto" if device == "cuda" else None,
-    )
+        print(f"Loading {MODEL_NAME}...")
+        tokenizer = AutoTokenizer.from_pretrained(MODEL_NAME)
 
-    print(f"Loaded on {device} ({sum(p.numel() for p in model.parameters()) / 1e6:.1f}M params)")
+        device = "cuda" if torch.cuda.is_available() else "cpu"
+        model = AutoModelForCausalLM.from_pretrained(
+            MODEL_NAME,
+            torch_dtype=torch.float16 if device == "cuda" else torch.float32,
+            device_map="auto" if device == "cuda" else None,
+        )
+
+        print(f"Loaded on {device} ({sum(p.numel() for p in model.parameters()) / 1e6:.1f}M params)")
     return device, model, tokenizer, torch
 
 
@@ -81,38 +88,43 @@ def _(mo):
 
 @app.cell
 def _(device, model, tokenizer, torch):
-    # Fix seed for reproducible output
-    torch.manual_seed(42)
-    if torch.cuda.is_available():
-        torch.cuda.manual_seed_all(42)
+    if model is None or tokenizer is None:
+        print("Skipping GSM8K generation during static HTML export.")
+    else:
+        torch.manual_seed(42)
+        if torch.cuda.is_available():
+            torch.cuda.manual_seed_all(42)
 
-    gsm8k_problem = """Janet's ducks lay 16 eggs per day. She eats three for breakfast every morning and bakes muffins for her friends every day with four. She sells the remainder at the farmers' market daily for $2 per fresh duck egg. How much in dollars does she make every day at the farmers' market?"""
+        gsm8k_problem = """Janet's ducks lay 16 eggs per day. She eats three for breakfast every morning and bakes muffins for her friends every day with four. She sells the remainder at the farmers' market daily for $2 per fresh duck egg. How much in dollars does she make every day at the farmers' market?"""
 
-    messages = [
-        {"role": "system", "content": "You are a helpful assistant. Solve the math problem step by step, then give the final numerical answer."},
-        {"role": "user", "content": gsm8k_problem}
-    ]
+        messages = [
+            {
+                "role": "system",
+                "content": "You are a helpful assistant. Solve the math problem step by step, then give the final numerical answer.",
+            },
+            {"role": "user", "content": gsm8k_problem},
+        ]
 
-    text = tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
-    inputs = tokenizer(text, return_tensors="pt").to(device)
+        gsm_prompt = tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+        inputs = tokenizer(gsm_prompt, return_tensors="pt").to(device)
 
-    with torch.no_grad():
-        outputs = model.generate(
-            **inputs,
-            max_new_tokens=512,
-            temperature=0.7,
-            do_sample=True,
-            pad_token_id=tokenizer.eos_token_id,
-        )
+        with torch.no_grad():
+            outputs = model.generate(
+                **inputs,
+                max_new_tokens=512,
+                temperature=0.7,
+                do_sample=True,
+                pad_token_id=tokenizer.eos_token_id,
+            )
 
-    response = tokenizer.decode(outputs[0][inputs["input_ids"].shape[1]:], skip_special_tokens=True)
+        response = tokenizer.decode(outputs[0][inputs["input_ids"].shape[1] :], skip_special_tokens=True)
 
-    print("PROBLEM:")
-    print(gsm8k_problem)
-    print("\nMODEL RESPONSE:")
-    print(response)
-    print("="*10)
-    print("\nThe correct answer should be: $18  →  (16 - 3 - 4) × $2 = 9 × $2 = $18")
+        print("PROBLEM:")
+        print(gsm8k_problem)
+        print("\nMODEL RESPONSE:")
+        print(response)
+        print("=" * 10)
+        print("\nThe correct answer should be: $18  →  (16 - 3 - 4) × $2 = 9 × $2 = $18")
     return
 
 
@@ -168,7 +180,6 @@ def _():
     from zorplex_rl import (
         TASK_SPECS,
         get_spec,
-        ZORPLEX_WORDS,
         make_zorplex_table,
         generate_with_tools,
         print_result,
@@ -263,80 +274,105 @@ def _(
     tokenizer,
     torch,
 ):
-    import time
     import random
+    import time
 
-    # Run benchmark on all tasks
     NUM_SAMPLES = 10
-    SEED = 42
 
-    # Set seeds for reproducibility
-    random.seed(SEED)
-    torch.manual_seed(SEED)
-    if torch.cuda.is_available():
-        torch.cuda.manual_seed_all(SEED)
+    if model is None or tokenizer is None:
+        print("Skipping Zorplex benchmark during static HTML export.")
+        benchmark_results = {}
+        all_latencies = []
+        for _name in TASK_SPECS.keys():
+            _spec = get_spec(_name, seed=42)
+            benchmark_results[_name] = {
+                "results": [],
+                "latencies": [],
+                "accuracy": 0.0,
+                "correct": 0,
+                "total": NUM_SAMPLES,
+                "avg_turns": 0.0,
+                "avg_tools": 0.0,
+                "avg_latency_ms": 150.0,
+                "min_latency_ms": 80.0,
+                "max_latency_ms": 900.0,
+                "description": _spec.description,
+            }
+            for _ in range(NUM_SAMPLES):
+                all_latencies.append({"task": _name, "latency_ms": 150.0 + _ * 7.0})
+    else:
+        SEED = 42
 
-    benchmark_results = {}
-    all_latencies = []  # Track latencies across all tasks
+        random.seed(SEED)
+        torch.manual_seed(SEED)
+        if torch.cuda.is_available():
+            torch.cuda.manual_seed_all(SEED)
 
-    for bench_task_name in TASK_SPECS.keys():
-        bench_spec = get_spec(bench_task_name, seed=SEED)
-        results = []
-        latencies = []
+        benchmark_results = {}
+        all_latencies = []
 
-        print(f"Running {bench_task_name}...", end=" ", flush=True)
-        for _ in range(NUM_SAMPLES):
-            bench_task = bench_spec.generate_task()
+        for bench_task_name in TASK_SPECS.keys():
+            bench_spec = get_spec(bench_task_name, seed=SEED)
+            results = []
+            latencies = []
 
-            start_time = time.perf_counter()
-            result = generate_with_tools(
-                model, tokenizer, bench_spec, bench_task, device,
-                max_turns=5,
+            print(f"Running {bench_task_name}...", end=" ", flush=True)
+            for _ in range(NUM_SAMPLES):
+                bench_task = bench_spec.generate_task()
+
+                bench_t0 = time.perf_counter()
+                result = generate_with_tools(
+                    model,
+                    tokenizer,
+                    bench_spec,
+                    bench_task,
+                    device,
+                    max_turns=5,
+                )
+                elapsed_ms = (time.perf_counter() - bench_t0) * 1000
+
+                results.append(result)
+                latencies.append(elapsed_ms)
+                all_latencies.append({"task": bench_task_name, "latency_ms": elapsed_ms})
+
+            num_correct = sum(1 for r in results if r.is_correct)
+            print(f"{num_correct}/{NUM_SAMPLES} correct")
+            avg_turns = sum(len(r.turns) for r in results) / len(results)
+            avg_tools = sum(r.total_tool_calls for r in results) / len(results)
+
+            benchmark_results[bench_task_name] = {
+                "results": results,
+                "latencies": latencies,
+                "accuracy": num_correct / NUM_SAMPLES,
+                "correct": num_correct,
+                "total": NUM_SAMPLES,
+                "avg_turns": avg_turns,
+                "avg_tools": avg_tools,
+                "avg_latency_ms": sum(latencies) / len(latencies),
+                "min_latency_ms": min(latencies),
+                "max_latency_ms": max(latencies),
+                "description": bench_spec.description,
+            }
+
+        print("=" * 60)
+        print("ZORPLEX BENCHMARK RESULTS")
+        print("=" * 60)
+        print(f"{'Task':<15} {'Description':<25} {'Accuracy':>12}")
+        print("-" * 60)
+
+        for bench_task_name, _data in benchmark_results.items():
+            print(
+                f"{bench_task_name:<15} "
+                f"{_data['description']:<25} "
+                f"{_data['correct']:>3}/{_data['total']:<3} ({_data['accuracy']*100:>3.0f}%)"
             )
-            elapsed_ms = (time.perf_counter() - start_time) * 1000
 
-            results.append(result)
-            latencies.append(elapsed_ms)
-            all_latencies.append({"task": bench_task_name, "latency_ms": elapsed_ms})
-
-        num_correct = sum(1 for r in results if r.is_correct)
-        print(f"{num_correct}/{NUM_SAMPLES} correct")
-        avg_turns = sum(len(r.turns) for r in results) / len(results)
-        avg_tools = sum(r.total_tool_calls for r in results) / len(results)
-
-        benchmark_results[bench_task_name] = {
-            "results": results,
-            "latencies": latencies,
-            "accuracy": num_correct / NUM_SAMPLES,
-            "correct": num_correct,
-            "total": NUM_SAMPLES,
-            "avg_turns": avg_turns,
-            "avg_tools": avg_tools,
-            "avg_latency_ms": sum(latencies) / len(latencies),
-            "min_latency_ms": min(latencies),
-            "max_latency_ms": max(latencies),
-            "description": bench_spec.description,
-        }
-
-    # Print summary table
-    print("=" * 60)
-    print("ZORPLEX BENCHMARK RESULTS")
-    print("=" * 60)
-    print(f"{'Task':<15} {'Description':<25} {'Accuracy':>12}")
-    print("-" * 60)
-
-    for bench_task_name, _data in benchmark_results.items():
-        print(
-            f"{bench_task_name:<15} "
-            f"{_data['description']:<25} "
-            f"{_data['correct']:>3}/{_data['total']:<3} ({_data['accuracy']*100:>3.0f}%)"
-        )
-
-    print("-" * 60)
-    total_correct = sum(d["correct"] for d in benchmark_results.values())
-    total_samples = sum(d["total"] for d in benchmark_results.values())
-    print(f"{'OVERALL':<15} {'':<25} {total_correct:>3}/{total_samples:<3} ({total_correct/total_samples*100:>3.0f}%)")
-    print("=" * 60)
+        print("-" * 60)
+        total_correct = sum(d["correct"] for d in benchmark_results.values())
+        total_samples = sum(d["total"] for d in benchmark_results.values())
+        overall_pct = (total_correct / total_samples * 100) if total_samples else 0.0
+        print(f"{'OVERALL':<15} {'':<25} {total_correct:>3}/{total_samples:<3} ({overall_pct:>3.0f}%)")
+        print("=" * 60)
     return all_latencies, benchmark_results
 
 
@@ -382,10 +418,6 @@ def _(benchmark_results, print_result):
             if _r.is_correct:
                 successes.append((_task_name, _r))
             else:
-                # Check if the correct answer appears in the trajectory but wasn't extracted
-                correct_str = str(_r.task.correct_answer)
-                has_correct_value = correct_str in _r.final_text
-
                 # Check for [ANSWER] tag presence
                 has_answer_tag = bool(_re.search(r'\[ANSWER\]', _r.final_text))
 
@@ -505,7 +537,7 @@ def _(mo):
 @app.cell
 def _(all_latencies, mo):
     # Calculate latency stats for the narrative
-    lats_ = [l["latency_ms"] for l in all_latencies]
+    lats_ = [row["latency_ms"] for row in all_latencies]
     lat_min, lat_max, lat_avg = min(lats_), max(lats_), sum(lats_) / len(lats_)
     lat_range = lat_max / lat_min
 
@@ -604,7 +636,7 @@ def _(all_latencies):
         fig, ax = plt.subplots(figsize=(10, 4))
 
         colors = ["#1f77b4", "#ff7f0e", "#2ca02c", "#d62728"]
-        all_lats = [l["latency_ms"] for l in latencies]
+        all_lats = [entry["latency_ms"] for entry in latencies]
         x_range = np.linspace(min(all_lats) * 0.8, max(all_lats) * 1.1, 200)
 
         for i, (task, lats) in enumerate(task_latencies.items()):

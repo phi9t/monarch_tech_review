@@ -1,12 +1,13 @@
 import marimo
 
-__generated_with = "0.19.7"
+__generated_with = "0.23.5"
 app = marimo.App(width="medium")
 
 
 @app.cell
 def _():
     import marimo as mo
+
     return (mo,)
 
 
@@ -29,6 +30,7 @@ def _(mo):
 def _():
     import random
     from monarch.actor import Actor, endpoint, current_rank, this_host, get_or_spawn_controller
+
     return (
         Actor,
         current_rank,
@@ -60,6 +62,7 @@ def _(Actor, current_rank, endpoint, random):
             if random.random() < self.fail_rate:
                 raise RuntimeError(f"Worker failed!")
             return f"Processed '{data}'"
+
     return (Worker,)
 
 
@@ -275,6 +278,7 @@ def _(Actor, endpoint):
         @endpoint
         def ping(self) -> bool:
             return True
+
     return (Service,)
 
 
@@ -349,6 +353,7 @@ def _(Actor, endpoint, get_or_spawn_controller):
     def list_services() -> list[str]:
         """List all registered services."""
         return _get_registry().list_services.call_one().get()
+
     return get_service, list_services, register_service
 
 

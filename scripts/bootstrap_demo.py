@@ -1,24 +1,23 @@
 #!/usr/bin/env python3
 """
-Demonstration of Monarch cluster bootstrapping concepts.
+Demonstration of local Monarch bootstrapping for teaching.
 
-This script explains what happens "under the hood" when you use SlurmJob:
-1. Worker processes run `run_worker_loop_forever` on each node
-2. The client connects via `attach_to_workers`
-3. You get a HostMesh that can spawn processes and actors
+This script mirrors the notebook pattern (single controller + `this_host()`):
+1. `this_host()` yields a `HostMesh` for the machine you are on
+2. `spawn_procs()` allocates worker processes (here: three ranks on one host)
+3. `spawn(..., Actor)` builds an `ActorMesh` and `@endpoint` RPC works across ranks
 
-Due to environment complexities with virtual environments, this demo uses
-`create_local_host_mesh` which handles the subprocess spawning correctly.
-The concepts are the same - the difference is just in how workers are launched.
+On a real cluster, workers are launched by the scheduler (Slurm, etc.); the client
+then uses `attach_to_workers` / job APIs to obtain a host mesh. Locally we skip that
+and drive everything from one Python process.
+
+This replaced older `create_local_host_mesh` (removed in recent Monarch releases).
 """
 
 import sys
 from typing import Dict
 
-# Monarch imports
-from monarch._src.actor.host_mesh import create_local_host_mesh
-from monarch._src.actor.endpoint import Extent
-from monarch.actor import Actor, endpoint, current_rank
+from monarch.actor import Actor, endpoint, current_rank, this_host
 
 
 # =============================================================================
@@ -61,7 +60,7 @@ The client (your notebook/script) connects and orchestrates.
 
 
 # =============================================================================
-# Simplified Demo using create_local_host_mesh
+# Local demo: this_host + spawn_procs (same pattern as notebooks/01)
 # =============================================================================
 
 class HelloActor(Actor):
@@ -91,47 +90,28 @@ def main():
     print("=" * 70)
     print(CLUSTER_EXPLANATION)
     print("=" * 70)
-    print("\n## Live Demo with Local Processes\n")
+    print("\n## Live Demo on one host (`this_host`)\n")
 
-    # This is equivalent to what SlurmJob does, but locally.
-    # create_local_host_mesh spawns workers as local processes.
-    print("Step 1: Create local host mesh (simulates cluster allocation)")
-    print("        This is like calling job.state() after SlurmJob.apply()")
+    print("Step 1: Get host mesh (single machine / controller)")
+    host = this_host()
 
-    # Create a host mesh with 3 "hosts" (actually local processes)
-    host_mesh = create_local_host_mesh(
-        extent=Extent(["hosts"], [3]),
-        env={"PYTHONPATH": ":".join(sys.path)},  # Pass current environment
-    )
-    print(f"        Created host mesh with extent: hosts=3")
+    print("\nStep 2: Spawn worker processes on that host")
+    print("        This uses three ranks (like three GPUs on one node).")
+    proc_mesh = host.spawn_procs(per_host={"gpus": 3})
 
-    # Spawn processes on each host
-    print("\nStep 2: Spawn processes on the host mesh")
-    print("        This creates worker processes, each can run actors")
-    proc_mesh = host_mesh.spawn_procs(per_host={"gpus": 1})
-    print(f"        Spawned procs")
-
-    # Spawn actors
     print("\nStep 3: Spawn actors on the process mesh")
-    print("        Each actor runs on a different process")
     actors = proc_mesh.spawn("hello", HelloActor, {"role": "demo"})
-    print(f"        Spawned HelloActor on all processes")
 
-    # Call endpoints
-    print("\nStep 4: Call actor endpoints")
-    print("        Messages are routed to the correct processes")
-
+    print("\nStep 4: Call actor endpoints (broadcast-style gather)")
     results = actors.greet.call("World").get()
-    print(f"\n        Results from greet.call('World'):")
+    print("\n        Results from greet.call('World'):")
     for point, result in results.items():
         print(f"          {point}: {result}")
 
-    # Call individual actor
-    print("\nStep 5: Slice and call individual actors")
-    # Note: mesh shape is {hosts: 3, gpus: 1}, so we slice by hosts dimension
-    actor_0 = actors.slice(hosts=0)
+    print("\nStep 5: Slice to a single rank and call `call_one`")
+    actor_0 = actors.slice(gpus=0)
     info = actor_0.get_info.call_one().get()
-    print(f"        Info from actor 0: rank={info['rank']}")
+    print(f"        Info from rank 0: rank={info['rank']}")
 
     print("\n" + "=" * 70)
     print("Demo complete!")

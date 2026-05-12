@@ -1,12 +1,13 @@
 import marimo
 
-__generated_with = "0.19.7"
+__generated_with = "0.23.5"
 app = marimo.App(width="medium")
 
 
 @app.cell
 def _():
     import marimo as mo
+
     return (mo,)
 
 
@@ -16,14 +17,15 @@ def _():
     import time
     import torch
     from monarch.actor import Actor, endpoint, this_host, current_rank
-    from monarch.rdma import RDMABuffer, RDMAAction, is_rdma_available
+    from monarch.rdma import RDMABuffer, RDMAAction, is_ibverbs_available
+
     return (
         Actor,
         RDMAAction,
         RDMABuffer,
         current_rank,
         endpoint,
-        is_rdma_available,
+        is_ibverbs_available,
         this_host,
         time,
         torch,
@@ -193,8 +195,8 @@ def _(mo):
     the actual Python code in `monarch/_src/rdma/rdma.py`:
 
     ```python
-    # From Monarch's RDMA implementation
-    from monarch._src.actor.proc_mesh import get_or_spawn_controller
+    # From Monarch's RDMA implementation (same symbol is exported on `monarch.actor`)
+    from monarch.actor import get_or_spawn_controller
 
     class RdmaController(Actor):
         '''Singleton controller that coordinates RDMA initialization.'''
@@ -482,12 +484,12 @@ def _(
     NaiveSender,
     ScatteredReceiver,
     ScatteredSender,
-    is_rdma_available,
+    is_ibverbs_available,
     this_host,
 ):
     def run_benchmark():
         """Compare the three approaches over multiple steps."""
-        if not is_rdma_available():
+        if not is_ibverbs_available():
             print("⚠ RDMA not available on this machine. Skipping benchmark.")
             print("  Run on an RDMA-capable host to see real results.")
             return None

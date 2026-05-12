@@ -8,6 +8,14 @@
 
 set -e
 
+# Allow notebooks that load HuggingFace weights to pull artifacts during export
+# (individual notebooks may still set offline mode in their cells).
+export HF_HUB_OFFLINE=0
+export TRANSFORMERS_OFFLINE=0
+
+# Faster static HTML: skip fire-drill SPMD re-runs (cells check this env).
+export MARIMO_NOTEBOOK_EXPORT="${MARIMO_NOTEBOOK_EXPORT:-1}"
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
 NOTEBOOKS_DIR="$PROJECT_DIR/notebooks"
@@ -30,8 +38,11 @@ echo ""
 # Find all .py files in notebooks directory
 for notebook in "$NOTEBOOKS_DIR"/*.py; do
     if [ -f "$notebook" ]; then
-        # Get basename without extension
         basename=$(basename "$notebook" .py)
+        # Standalone training script (notebook 02); not a marimo tutorial page.
+        if [[ "$basename" == "train" ]]; then
+            continue
+        fi
         output_file="$OUTPUT_DIR/${basename}.html"
 
         echo "Exporting: $basename.py -> $basename.html"

@@ -8,13 +8,14 @@ dependencies = [
     "torch==2.9.0",
     "marimo>=0.19.9",
     "transformers>=4.40.0",
-    "torchmonarch==0.3.0",
+    "torchmonarch==0.4.1",
     "accelerate",
     "rich>=13.9.0",
     "html5lib",
     "matplotlib>=3.10.8",
     "scipy>=1.15.3",
     "torchshow>=0.5.2",
+    "botocore>=1.34.0",
 ]
 
 [project.optional-dependencies]
@@ -31,6 +32,9 @@ dev = [
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.ruff]
+exclude = ["third_party", ".venv", "docs"]
 
 [build-system]
 requires = ["setuptools>=61.0"]

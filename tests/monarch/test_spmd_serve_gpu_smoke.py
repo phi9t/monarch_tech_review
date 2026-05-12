@@ -1,4 +1,5 @@
 import json
+import shutil
 import textwrap
 
 import pytest
@@ -7,6 +8,9 @@ import pytest
 @pytest.mark.gpu
 @pytest.mark.spmd
 def test_spmd_serve_torchrun_gpu_smoke(tmp_path):
+    if shutil.which("torchrun") is None:
+        pytest.skip("torchrun not on PATH (required for TorchX local_cwd scheduler)")
+
     import torch
     from monarch.job.spmd import serve
 
