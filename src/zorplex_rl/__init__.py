@@ -17,12 +17,12 @@ from .task_specs import (
     make_zorplex_table,
 )
 
-from .evaluate import (
-    Turn,
-    AgenticResult,
-    generate_with_tools,
-    print_result,
-)
+_EVALUATE_EXPORTS = {
+    "Turn",
+    "AgenticResult",
+    "generate_with_tools",
+    "print_result",
+}
 
 __all__ = [
     "TaskSpec",
@@ -42,3 +42,11 @@ __all__ = [
     "generate_with_tools",
     "print_result",
 ]
+
+
+def __getattr__(name: str):
+    if name in _EVALUATE_EXPORTS:
+        from . import evaluate
+
+        return getattr(evaluate, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

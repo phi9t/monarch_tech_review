@@ -28,35 +28,13 @@ else
     RUN_CMD=("uv" "run")
 fi
 
-# Create output directory if it doesn't exist
-mkdir -p "$OUTPUT_DIR"
-
 echo "Exporting marimo notebooks to HTML..."
 echo "Output directory: $OUTPUT_DIR"
 echo ""
 
-# Find all .py files in notebooks directory
-for notebook in "$NOTEBOOKS_DIR"/*.py; do
-    if [ -f "$notebook" ]; then
-        basename=$(basename "$notebook" .py)
-        # Standalone training script (notebook 02); not a marimo tutorial page.
-        if [[ "$basename" == "train" ]]; then
-            continue
-        fi
-        output_file="$OUTPUT_DIR/${basename}.html"
-
-        echo "Exporting: $basename.py -> $basename.html"
-
-        # Run marimo export (runs the notebook and captures output)
-        # -f forces overwrite without prompting
-        "${RUN_CMD[@]}" marimo export html "$notebook" -o "$output_file" --include-code -f 2>&1 || {
-            echo "  WARNING: Failed to export $basename.py (might have execution errors)"
-            continue
-        }
-
-        echo "  Done: $output_file"
-    fi
-done
+"${RUN_CMD[@]}" python "$PROJECT_DIR/scripts/validate_tutorials.py" \
+    --mode export \
+    --output-dir "$OUTPUT_DIR"
 
 # Create index page
 echo ""

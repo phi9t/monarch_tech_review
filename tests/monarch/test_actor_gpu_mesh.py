@@ -3,6 +3,8 @@ import pytest
 
 @pytest.mark.gpu
 def test_actor_mesh_runs_on_real_gpus():
+    pytest.importorskip("torch")
+
     import torch
     from monarch.actor import Actor, current_rank, endpoint, this_host
 

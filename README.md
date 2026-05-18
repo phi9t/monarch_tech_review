@@ -117,6 +117,19 @@ On Zephyr infra:
 ./scripts/zephyr_uv_run.sh marimo export html notebooks/01_history_and_vision.py -o output.html
 ```
 
+### Production tutorial validation
+
+Validate the full tutorial set in both modes before publishing:
+
+```bash
+./scripts/zephyr_uv_run.sh python scripts/validate_tutorials.py --mode all
+```
+
+This batch-exports every tutorial notebook and launches each one with
+`marimo edit --headless --no-token`, failing if any notebook cannot render or
+start interactively. `./scripts/export_html.sh` uses the same export validator
+when regenerating `docs/`.
+
 ## Development
 
 ### Adding new notebooks
