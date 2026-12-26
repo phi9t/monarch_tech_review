@@ -1,8 +1,8 @@
-"""Monarch Python actor frontend on a browser-local asyncio transport.
+"""Monarch Python actors with a Rust/Wasm core and a portable asyncio fallback.
 
 Generate docs/monarch.py with port.py. Only that assembled file is executable.
-Processes here are logical slots in one interpreter. The backend uses cooperative
-mailboxes and message copies. No OS processes, native Hyperactor, GPU or RDMA.
+Processes are logical slots in one interpreter. Rust handles browser geometry
+and mailbox ordering. Python owns handler tasks, object copies and replies.
 """
 
 # This is a template. Imports, annotations and references to injected classes
@@ -22,6 +22,7 @@ import random
 import sys
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
+from contextlib import asynccontextmanager
 from copy import deepcopy
 from dataclasses import dataclass
 from pprint import pformat
@@ -52,7 +53,7 @@ from typing import (
     cast,
     overload,
 )
-from weakref import WeakSet
+from weakref import WeakSet, finalize
 
 # This file is also loaded with exec() in a dedicated Pyodide namespace.
 __name__ = "monarch.actor"
@@ -62,6 +63,16 @@ monarch.actor = actor
 monarch.__version__ = "0.8.1+browser"
 if "__file__" in globals():  # The standalone Jupyter export runs directly from memory.
     monarch.__file__ = actor.__file__ = __file__
+
+# Emscripten runs the compiled Rust path. Ordinary CPython and exported Jupyter
+# notebooks run without a JS host and keep an independent Python implementation.
+_wasm = None
+if sys.platform == "emscripten":
+    from js import monarchWasm as _wasm
+
+    if _wasm.monarch_abi() != 1:
+        raise ImportError("Incompatible Monarch WebAssembly module")
+monarch.browser_wasm = _wasm
 
 P = ParamSpec("P")
 R = TypeVar("R")
@@ -85,6 +96,35 @@ class ActorKind:
     ASYNC = "async"
 
 
+def _integer(value):
+    value = operator.index(value)
+    if not 0 <= value <= 2**31 - 1:
+        raise OverflowError("The Wasm mesh requires nonnegative signed 32-bit indices")
+    return value
+
+
+def _checked(value):
+    if value < 0:
+        raise ValueError("Rust rejected the mesh shape or index")
+    return value
+
+
+def _load_mesh(sizes, strides=None, offset=0, coords=None):
+    # This per-worker scratch view must be read synchronously, without yielding.
+    args = [
+        (
+            _integer(n),
+            _integer(0 if strides is None else strides[i]),
+            _integer(0 if coords is None else coords[i]),
+        )
+        for i, n in enumerate(sizes)
+    ]
+    _checked(_wasm.mesh_reset(_integer(offset)))
+    for dim in args:
+        _checked(_wasm.mesh_axis(*dim))
+    return _checked(_wasm.mesh_dense() if strides is None else _wasm.mesh_build())
+
+
 @dataclass
 class NDSlice:
     offset: int
@@ -97,6 +137,9 @@ class NDSlice:
     def nditem(self, coords):
         if any(i < 0 or i >= n for i, n in zip(coords, self.sizes, strict=True)):
             raise IndexError("index out of range")
+        if _wasm is not None:
+            _load_mesh(self.sizes, self.strides, self.offset, coords)
+            return _checked(_wasm.mesh_location())
         return self.offset + sum(i * s for i, s in zip(coords, self.strides))
 
 
@@ -109,6 +152,13 @@ class Point(Mapping):
     def __init__(self, rank, extent):
         self.rank = rank
         self.extent = extent
+        if _wasm is not None:
+            _load_mesh(extent.values())
+            _checked(_wasm.mesh_coordinates(_integer(rank)))
+            self._coords = {
+                k: _checked(_wasm.mesh_coord(i)) for i, k in enumerate(extent)
+            }
+            return
         self._coords = {}
         for key in reversed(extent):
             rank, self._coords[key] = divmod(rank, extent[key])
@@ -139,7 +189,11 @@ class Shape:
         sizes = list(dimensions.values())
         if any(type(size) is not int or size < 1 for size in sizes):
             raise ValueError("Each dimension must have a positive integer size")
-        strides = [math.prod(sizes[i + 1 :]) for i in range(len(sizes))]
+        if _wasm is not None:
+            _load_mesh(sizes)
+            strides = [_checked(_wasm.mesh_stride(i)) for i in range(len(sizes))]
+        else:
+            strides = [math.prod(sizes[i + 1 :]) for i in range(len(sizes))]
         return cls(list(dimensions), NDSlice(0, sizes, strides))
 
     @property
@@ -160,6 +214,12 @@ class Shape:
         )
 
     def ranks(self):
+        if _wasm is not None:
+            s = self.ndslice
+            length = _load_mesh(s.sizes, s.strides, s.offset)
+            # Another mesh can become active between two calls to next().
+            yield from [_checked(_wasm.mesh_get(i)) for i in range(length)]
+            return
         for coords in itertools.product(*(range(n) for n in self.ndslice.sizes)):
             yield self.ndslice.nditem(coords)
 
@@ -171,6 +231,25 @@ class Shape:
         labels = list(self.labels)
         sizes = list(self.ndslice.sizes)
         strides = list(self.ndslice.strides)
+        if _wasm is not None:
+            if isinstance(selector, slice):
+                bounds = tuple(_integer(n) for n in selector.indices(sizes[axis]))
+                _load_mesh(sizes, strides, self.ndslice.offset)
+                _checked(_wasm.mesh_select(axis, *bounds))
+            else:
+                index = _integer(selector)
+                _load_mesh(sizes, strides, self.ndslice.offset)
+                _checked(_wasm.mesh_at(axis, index))
+                del labels[axis]
+            dims = range(len(labels))
+            return Shape(
+                labels,
+                NDSlice(
+                    _checked(_wasm.mesh_offset()),
+                    [_checked(_wasm.mesh_size(i)) for i in dims],
+                    [_checked(_wasm.mesh_stride(i)) for i in dims],
+                ),
+            )
         stride = strides[axis]
         if isinstance(selector, slice):
             indices = range(sizes[axis])[selector]
@@ -314,6 +393,52 @@ async def _invoke(method, *args, **kwargs):
     return result
 
 
+class _RustQueue:
+    """Hold Python futures here and let Rust pick the next handler by ID."""
+
+    def __init__(self):
+        self.handle = _wasm.mail_open()
+        if self.handle < 1:
+            raise RuntimeError("Mailbox allocation failed")
+        self.waiters = {}
+        finalize(self, _wasm.mail_close, self.handle)
+
+    def wake(self):
+        chosen = _wasm.mail_claim(self.handle)
+        if chosen < 0:
+            raise RuntimeError("Mailbox is closed")
+        if chosen:
+            self.waiters.pop(chosen).set_result(None)
+
+    def reserve(self, message):
+        # Both allocations are synchronous. Stamp before the task can yield.
+        msg = _integer(message)
+        seq = _wasm.mail_sequence(self.handle)
+        gate = asyncio.get_running_loop().create_future()
+        if _wasm.mail_admit(self.handle, seq, msg) < 0:
+            raise RuntimeError("Cannot enqueue the message")
+        self.waiters[msg] = gate
+        self.wake()
+        return self.turn(msg, gate)
+
+    @asynccontextmanager
+    async def turn(self, message, gate):
+        try:
+            await asyncio.shield(gate)
+            yield
+        finally:
+            # Even an interrupted waiter must release its ticket in order.
+            if not gate.done():
+                gate.add_done_callback(lambda _: self.finish(message))
+            else:
+                self.finish(message)
+
+    def finish(self, message):
+        if _wasm.mail_complete(self.handle, message) != 1:
+            raise RuntimeError("Invalid mailbox completion")
+        self.wake()
+
+
 class _Mailbox:
     """Each rank gets an independent serial queue, shared by all of its slices."""
 
@@ -323,7 +448,7 @@ class _Mailbox:
         self.proc = proc
         self.actor_id = f"browser://{name}/{next(_actor_ids)}"
         self.owner = context().actor_instance
-        self.lock = asyncio.Lock()
+        self.queue = _RustQueue() if _wasm is not None else asyncio.Lock()
         self.stopped = False
         self.actor = None
         self._event("spawn", "", 0)
@@ -386,9 +511,13 @@ class _Mailbox:
         if _is_user_override(hook):
             await self._hook(hook, exc)
 
-    async def dispatch(self, method, rank, message, args, kwargs, broadcast):
-        await self.ready
-        async with self.lock:
+    def dispatch(self, method, rank, message, args, kwargs, broadcast):
+        turn = self.queue.reserve(message) if _wasm is not None else self.queue
+        return self._run(turn, method, rank, message, args, kwargs, broadcast)
+
+    async def _run(self, turn, method, rank, message, args, kwargs, broadcast):
+        async with turn:
+            await self.ready
             _context.set(SimpleNamespace(actor_instance=self, message_rank=rank))
             self._event("start", method, message)
             try:

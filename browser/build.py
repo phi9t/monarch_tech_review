@@ -11,6 +11,7 @@ from textwrap import dedent
 import catalog
 import port
 import tours
+from wasm import compile_core
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -100,6 +101,7 @@ TITLES = {
     "28": "Observability",
     "29": "Recover a training job",
     "30": "The browser port",
+    "31": "Rust in WebAssembly",
 }
 
 
@@ -132,6 +134,7 @@ def course() -> dict:
     return {
         "chapters": chapters,
         "catalog": entries,
+        "wasm": base64.b64encode(compile_core.checked_bytes()).decode(),
         "files": {
             "monarch.py": (DOCS / "monarch.py").read_text(),
             "zorplex_rl/__init__.py": (lib / "__init__.py").read_text(),

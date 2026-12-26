@@ -2,7 +2,7 @@
 """
 # How Monarch runs in this tab
 
-The Python interpreter is CPython compiled to WebAssembly. The Monarch module is a source-level port. The browser executes upstream Python actor definitions on a local transport that satisfies the subset of methods used in the labs. Open **Source tour** to see the code that produced this page.
+The browser runs CPython through Pyodide and loads a second WebAssembly module compiled from Monarch Rust source. The Python layer defines actors and executes your handlers. Rust computes mesh coordinates and controls mailbox order. Both modules live in the same worker. Open **Source tour** to see the code that produced this page.
 
 A fresh chapter creates one Web Worker. The [worker](https://github.com/phi9t/monarch_tech_review/blob/main/browser/worker.js) loads Pyodide, installs Python files into its in-memory filesystem, then runs a [kernel](https://github.com/phi9t/monarch_tech_review/blob/main/browser/kernel.py). Each cell runs with top-level await in the chapter's shared namespace. Stopping the worker also stops an infinite loop.
 """
@@ -17,7 +17,15 @@ from monarch.actor import Actor, current_rank, endpoint, this_host
 port = hasattr(monarch, "set_trace")
 print("Python", sys.version.split()[0], "on", sys.platform)
 print("Module", getattr(monarch, "__file__", "in-memory module"))
-print("Transport", "local asyncio" if port else "native")
+wasm = getattr(monarch, "browser_wasm", None)
+print(
+    "Transport",
+    "Rust/Wasm + asyncio"
+    if wasm is not None
+    else "Python fallback"
+    if port
+    else "native",
+)
 print("Controller PID", os.getpid())
 
 # %% [markdown]
@@ -26,7 +34,7 @@ print("Controller PID", os.getpid())
 
 At build time [port.py](https://github.com/phi9t/monarch_tech_review/blob/main/browser/port.py) checks the git revision and uses Python's syntax tree to locate definitions in four upstream modules. It copies the original source for `Actor`, `ActorMesh`, `endpoint`, mesh operations, validation and other definitions. The builder skips the native decorator on `ValueMesh` and supplies the backing operations in [runtime.py](https://github.com/phi9t/monarch_tech_review/blob/main/browser/runtime.py).
 
-The [generated module](https://github.com/phi9t/monarch_tech_review/blob/main/docs/monarch.py) includes the upstream license. The [page builder](https://github.com/phi9t/monarch_tech_review/blob/main/browser/build.py) compresses it with the lessons and index. Your browser downloads Pyodide separately. There is no remote notebook kernel.
+The [generated module](https://github.com/phi9t/monarch_tech_review/blob/main/docs/monarch.py) includes the upstream license. The [page builder](https://github.com/phi9t/monarch_tech_review/blob/main/browser/build.py) compresses it with the Rust binary, lessons and index. The worker instantiates that binary and exposes its functions to Pyodide. Chapter 31 tests the Rust calls directly. Your browser downloads Pyodide separately. There is no remote notebook kernel.
 """
 
 # %% Inspect the actual loaded Python source
@@ -93,7 +101,7 @@ assert len(pids) == (1 if port else width)
 """
 ## Follow a call through the transport
 
-When you run `probes.add.call(payload)`, the port checks the endpoint signature, selects slots and copies ordinary Python arguments per recipient. It creates one asyncio task per mailbox. Under a per-actor lock, the mailbox sets the current rank, calls your handler and copies the result. A future gathers the responses into a `ValueMesh`. Use **Inspect events** to compare send, start and reply order.
+When you run `probes.add.call(payload)`, the port checks the endpoint signature, selects slots and copies ordinary Python arguments per recipient. It creates one asyncio task per mailbox. In WebAssembly, Hyperactor assigns a sequence and releases ready messages. A small Rust adapter grants one handler ticket at a time. Python sets the rank, runs the handler, copies the result and returns the ticket. The CPython fallback uses an asyncio lock. A future gathers the responses into a `ValueMesh`. Use **Inspect events** to compare send, start and reply order.
 """
 
 # %% Mutate the sender after dispatch
@@ -116,7 +124,7 @@ await procs.stop()
 """
 ## What can we conclude?
 
-The two transport tests check delivery semantics for ordinary lists and actor state. They cannot establish wire compatibility, parallel CPU execution, failure isolation or network latency. Python globals can leak between local actors. A blocking handler can stall every actor in the worker. Native tensor execution, the Rust Hyperactor runtime, CUDA, NCCL and RDMA are outside this port.
+The two transport tests check delivery semantics for ordinary lists and actor state. They cannot establish wire compatibility, parallel CPU execution, failure isolation or network latency. Python globals can leak between local actors. A blocking handler can stall every actor in the worker. Native tensor execution, the full Tokio transport, CUDA, NCCL and RDMA are outside this port.
 
 To reproduce the comparison in a checkout, run `python browser/test_runtime.py --lessons`, then `python browser/test_runtime.py --native --lessons` with torchmonarch installed on Linux. Run `python browser/check_browser.py --chapters 30` with Playwright to exercise the WebAssembly version.
 """

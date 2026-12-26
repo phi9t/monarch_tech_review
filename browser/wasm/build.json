@@ -1,0 +1,16 @@
+{
+  "compiler": "rustc 1.90.0 (1159e78c4 2025-09-14)",
+  "inputs": {
+    "generated_mesh.rs": "b6a150f6a4aee2d6184bc9d4c9c25c673b183194494fbb18e10f5dad651cc595",
+    "generated_receiver.rs": "77a1e179d24eded3dba78cec0f419e5d17ef1ab6e870e9d5816dfbab71ab2c85",
+    "generated_routing.rs": "73e06ededcbf26e0f3a89c3d3b739c6de1edd93ed3cbffad51a9941711c1b9ec",
+    "generated_sender.rs": "54c36e2c8efd14a34f057de03b9c3caf5bc288266efa5d2bfc77dd556fcf8410",
+    "generated_wire.rs": "4a06bb4bc247033f346395f50ffd7b8a6308189a5c8d456d887cc1abb4d1dfef",
+    "lib.rs": "af0a1ccbc2a5d199a3af789c9d65b44c420ea44bcd455e65707a0bb0a1fd7844",
+    "mail.rs": "97fd43c86e28327473124b61abd690f971135436c76604f3b7a7734ee3353aa2",
+    "mesh.rs": "1a523b2245b454fc50d450190eebeb590a26e9f38405fe1c36df8c6ef8d1f34b",
+    "routing.rs": "c4252e160820bf88b8f0d6582d9cbf821b5c0be2a3b251940927fc3407a32038",
+    "wire.rs": "4659b8e08cf4a9c8eba200c607729dcd9ead460752e60f60266efda3f550b248"
+  },
+  "wasm": "b58209025c75eb16f58fdad5ef7fee21a20e12af782e1fdd2cb9d4d01552dac5"
+}

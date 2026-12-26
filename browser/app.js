@@ -253,7 +253,7 @@ function start(demo=false, queue=null) {
     }
   };
   if(queue)busy(true);
-  worker.postMessage({type:'boot',files:course.files});
+  worker.postMessage({type:'boot',files:course.files,wasm:course.wasm});
 }
 async function execute(list,next=false) {
   if (running) return;
@@ -290,6 +290,15 @@ async function execute(list,next=false) {
         drawer('toggle',true);
       },'inspect');
       c.out.append(inspect);
+    }
+    const labels={mesh:'Mesh geometry',mail:'Mailboxes',cast:'Cast tree',wire:'Channel protocol'};
+    const counts=Object.entries(result.calls).filter(([,v])=>v>0);
+    if(counts.length){
+      const stats=el('details','wasm-stats');
+      stats.append(el('summary',null,'Rust / Wasm  ·  '+counts.reduce((a,[,n])=>a+n,0).toLocaleString()+' calls'));
+      for(const [key,n] of counts)stats.append(el('div',null,labels[key]+' · '+n.toLocaleString()));
+      stats.append(el('p',null,'Counts are calls into compiled Rust during this cell, including queries. One actor request can require many calls.'));
+      c.out.append(stats);
     }
     if (result.error) {
       c.box.classList.add('failed');
@@ -413,7 +422,7 @@ function download(){
     if(!md)Object.assign(cell,{execution_count:null,outputs:[]});
     blocks.push(cell);
   }
-  add('This notebook uses the Monarch 0.8.1 browser port with local asyncio actors. Use a fresh Python 3.11+ kernel. The first cell loads the bundled modules into memory.',true);
+  add('This export uses the pure Python transport in a fresh CPython 3.11+ kernel. The WebAssembly module is only loaded in the browser edition. Native and Wasm observations use separate branches.',true);
   add(setup);
   let i=0;
   for(const c of chapter.cells){

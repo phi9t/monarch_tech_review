@@ -8,7 +8,7 @@
 - `src/zorplex_rl/`: Zorplex task specs and evaluation logic.
 - `src/rl_primitives.py`: shared RL dataclasses used across notebooks.
 - `scripts/`: operational scripts (`export_html.sh`, benchmark/eval runners, sanity tests).
-- `browser/`: browser UI, worker, actor transport and ordered lab cells. Keep a corresponding lab for each native notebook. Advanced labs pair with upstream readings in `browser/tours.py`. Check the index, readings and lesson metadata when changing the pin.
+- `browser/`: browser UI, worker, actor transport and ordered lab cells. Keep a corresponding lab for each native notebook. Advanced labs pair with upstream readings in `browser/tours.py`. Check the index, readings and lesson metadata when changing the pin. Rebuild and verify `docs/monarch.wasm` with the instructions in `browser/wasm/README.md` when the Rust sources change.
 - `docs/`: the generated browser notebook, chapter redirects and Monarch port. Edit their sources in `browser/`. The Monarch–Ray comparison is maintained directly.
 - `.vscode/`: committed [`extensions.json`](.vscode/extensions.json) and [`settings.json`](.vscode/settings.json) (marimo + Python defaults for Cursor/VS Code); other paths under `.vscode/` stay gitignored.
 

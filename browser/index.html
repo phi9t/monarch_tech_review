@@ -20,7 +20,7 @@
     Monarch
   </a>
   <span class="subtitle">Technical review</span>
-  <button id="info" aria-label="About the Monarch browser runtime">v0.8.1 <span>· Browser port</span></button>
+  <button id="info" aria-label="About the Monarch browser runtime">v0.8.1 <span>· Python + Rust/Wasm</span></button>
   <span class="spacer"></span>
   <span id="status" role="status">Starting Python</span>
   <button id="restart" title="Restart Python and clear outputs" aria-label="Restart Python">↻</button>
@@ -91,8 +91,8 @@
   <button class="close" aria-label="Close">×</button>
   <h2>Inside this notebook</h2>
   <p>Python runs in a dedicated Web Worker using Pyodide. The first launch downloads WebAssembly from jsDelivr. There is no notebook server. Run only code you trust.</p>
-  <p>The browser port uses Python code from Monarch 0.8.1 with a local asyncio transport. Actors share one interpreter. The inspector replays events in order, without implying network latency.</p>
-  <p>Use Native notebook in chapters 01–08 to read the marimo editions. Source tour in chapters 09–29 pairs each experiment with the native Python and Rust code. Chapter 30 walks through the browser port itself. The browser models OS processes, Hyperactor, CUDA, NCCL, TorchFT and RDMA using smaller local computations.</p>
+  <p>Monarch’s Python actor frontend calls a second WebAssembly module compiled from its Rust mesh and message-ordering code. The channel and routing labs also call compiled Rust. Expand Rust / Wasm below a cell to see the number of calls. Python owns the tasks and payloads. Actors share one interpreter.</p>
+  <p>Use Native notebook in chapters 01–08 to read the marimo editions. Source tour in chapters 09–29 pairs each experiment with the native Python and Rust code. Chapters <a href="#30">30</a> and <a href="#31">31</a> walk through the browser runtime. The notebook models processes, network traffic and accelerator work locally. Running the full Tokio, PyTorch, CUDA, NCCL, TorchFT or RDMA paths requires a native host.</p>
   <p>Press <kbd>Ctrl</kbd> or <kbd>⌘</kbd> + <kbd>K</kbd> to search lessons and the source index. Exports come from nonempty Python module export lists. Members include methods and properties on selected classes. These entries describe the pinned release, including native-only and experimental features.</p>
   <p><kbd>Ctrl</kbd> or <kbd>⌘</kbd> + <kbd>Enter</kbd> runs a cell. <kbd>Shift</kbd> + <kbd>Enter</kbd> also advances. Run cells in order. Running a chapter or switching chapters starts fresh. Edits stay in this browser when storage is available.</p>
   <p><a href="https://github.com/meta-pytorch/monarch/releases/tag/v0.8.1" target="_blank" rel="noopener">Release notes ↗</a></p>

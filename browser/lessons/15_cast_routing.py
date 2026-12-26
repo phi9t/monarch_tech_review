@@ -8,7 +8,7 @@ A call to 64 ranks has 64 logical recipients. How many relays participate, and h
 
 A tile is a rectangular region with a root at its first coordinate. [BoundedFanout](https://github.com/meta-pytorch/monarch/blob/v0.8.1/hyperactor_cast/src/tile.rs#L409-L482) groups remaining ranks by the first axis on which they differ from the root. Each axis of size greater than one needs at least one group. Extra groups go to earlier axes first. [Intervals](https://github.com/meta-pytorch/monarch/blob/v0.8.1/hyperactor_cast/src/tile.rs#L542-L599) give leftover points to the earliest groups.
 
-The Python model uses dense, nonempty Cartesian tiles. Change the requested fanout to 1 on a 2 by 4 tile. The effective minimum is still two.
+The Python model uses dense, nonempty Cartesian tiles. The second cell checks its edges against the compiled Rust tiler in the browser. Change the requested fanout to 1 on a 2 by 4 tile. The effective minimum is still two.
 """
 
 # %% Build disjoint child tiles
@@ -85,6 +85,28 @@ for shape in [(1,), (4,), (2, 4), (3, 2, 5)]:
         covered = [point for _, direct in walk(tree) for point in direct]
         assert sorted(covered) == list(product(*domain))
     print(shape, "with fanout", cap, "has", len(list(walk(tree))), "relays")
+
+import monarch
+
+core = getattr(monarch, "browser_wasm", None)
+if core is not None:
+    # Parent indices in row-major rank order, with -1 at the root.
+    parents = [-1] * 8
+
+    def edges(tile):
+        r, c = root(tile)
+        for child in children(tile, 2):
+            i, j = root(child)
+            parents[4 * i + j] = 4 * r + c
+            edges(child)
+
+    edges(grid(2, 4))
+    for policy, name in enumerate(("bounded", "block", "bisection")):
+        assert core.cast_plan(2, 4, policy, 2) == 8
+        route = [core.cast_parent(i) for i in range(8)]
+        print("Rust", name, route)
+        if policy == 0:
+            assert route == parents
 
 # %% [markdown]
 """

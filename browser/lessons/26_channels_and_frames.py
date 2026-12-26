@@ -2,7 +2,7 @@
 """
 # Channels, framing and reconnects
 
-Chapter 15 looked at routes across a mesh. Now zoom in on a single native channel between two points. Reconstruct byte boundaries, lose an acknowledgement and replay the session. All cells here work on local bytes or modeled queues. They open no sockets. The framing cells reproduce the header layout at v0.8.1 with short stand-ins for serialized bodies.
+Chapter 15 looked at routes across a mesh. Now zoom in on a single native channel between two points. Reconstruct byte boundaries, lose an acknowledgement and replay the session. All cells here work on local bytes or modeled queues. They open no sockets. The framing cells reproduce the header layout at v0.8.1 with short stand-ins for serialized bodies. In the browser, the compiled Rust header writers and receive decisions run alongside the Python model.
 
 ## What the channel promises
 
@@ -16,6 +16,9 @@ A [LinkInit](https://github.com/meta-pytorch/monarch/blob/v0.8.1/hyperactor/src/
 # %% Read and write the 13-byte preamble
 import struct
 
+import monarch
+
+core = getattr(monarch, "browser_wasm", None)
 preamble = struct.Struct(">4sQB")
 protocols = {b"SMP\0": "simplex", b"DPX\0": "duplex"}
 
@@ -31,6 +34,12 @@ session_id = 0x0102030405060708
 for magic, mode in protocols.items():
     header = preamble.pack(magic, session_id, 0)
     print(header.hex(" "), read_init(header))
+    if core is not None:
+        protocol = int(mode == "duplex")
+        hi, lo = divmod(session_id, 2**32)
+        assert header == bytes(
+            core.wire_link_byte(protocol, hi, lo, 0, i) for i in range(13)
+        )
     assert len(header) == 13
     assert read_init(header) == (mode, session_id, 0)
 
@@ -46,7 +55,13 @@ A read can return part of a header, a partial body or multiple frames. The nativ
 
 # %% Split two frames at every possible byte
 def frame(tag, body):
-    return bytes([tag]) + len(body).to_bytes(7, "big") + body
+    header = bytes([tag]) + len(body).to_bytes(7, "big")
+    if core is not None:
+        hi, lo = divmod(len(body), 2**32)
+        compiled = bytes(core.wire_frame_byte(tag, hi, lo, i) for i in range(8))
+        assert compiled == header
+        return compiled + body
+    return header + body
 
 
 def feed(buffer, chunk, limit=32):
@@ -113,6 +128,16 @@ The receiver can batch acknowledgements by time or message count. On reconnect i
 
 # %% Replay after an acknowledgement disappears
 def accept(expected, seq):
+    if core is not None:
+        assert 0 <= expected < 2**32 and 0 <= seq < 2**32
+        code = core.wire_accept(expected, seq)
+        assert 0 <= code <= 3
+        return expected + (code == 0), (
+            "deliver",
+            "duplicate",
+            "UnknownSession",
+            "SequenceError",
+        )[code]
     if seq < expected:
         return expected, "duplicate"
     if seq > expected:
@@ -135,6 +160,13 @@ print("Cumulative ack", ack, "remaining", remaining)
 assert delivered == list(range(5)) and not remaining
 assert accept(0, 2)[1] == "UnknownSession"
 assert accept(1, 2)[1] == "SequenceError"
+if core is not None:
+    # Multi-stream acknowledgements advance only over a contiguous prefix.
+    arrivals = [2, 0, 2, 1, 4, 3]
+    packed = sum(seq << (4 * i) for i, seq in enumerate(arrivals))
+    progress = [core.wire_watermark(packed, n) for n in range(len(arrivals) + 1)]
+    print("Rust contiguous prefix (-1 means empty)", progress)
+    assert progress == [-1, -1, 0, 0, 2, 2, 4]
 
 # %% [markdown]
 """

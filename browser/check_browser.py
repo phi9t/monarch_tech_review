@@ -23,6 +23,8 @@ def check(page: Page, url: str, chapters: list[str]):
     page.goto(url)
     ready(page)
     expect(page.locator(".out").first).to_contain_text("Seat 3")
+    expect(page.locator(".wasm-stats").first).to_contain_text("Mailboxes")
+    expect(page.locator(".wasm-stats").first).to_contain_text("Mesh geometry")
     page.locator("#step").press("Home")
     expect(page.locator("#ticks")).to_have_text("1 / 16")
     page.locator("#step").press("End")
@@ -40,6 +42,19 @@ def check(page: Page, url: str, chapters: list[str]):
             expect(page.locator(".out").last).to_contain_text("96.99")
         if chapter == "29":
             expect(page.locator(".out").last).to_contain_text("Ready for policy 811")
+        if chapter == "15":
+            expect(
+                page.locator(".wasm-stats").filter(has_text="Cast tree").first
+            ).to_be_visible()
+        if chapter == "26":
+            expect(
+                page.locator(".wasm-stats").filter(has_text="Channel protocol").first
+            ).to_be_visible()
+        if chapter == "31":
+            expect(page.locator(".out").first).to_contain_text("Rust / Wasm ABI 1")
+            expect(page.locator(".out").nth(4)).to_contain_text(
+                "Rust accepted 12 and completed 12"
+            )
         if chapter == "30":
             expect(page.locator(".out").nth(1)).to_contain_text(
                 "python/monarch/_src/actor/endpoint.py"
