@@ -47,6 +47,17 @@ finally:
 
 Each plan has one two-dimensional numeric input split across a one-dimensional process mesh. Unary ufuncs, scalar or feature-vector arithmetic and a replicated right-hand matrix preserve the row layout. The binding infers shape and dtype from a zero-row input. Each evaluation replays the plan against the original blocks. `await x.stop()` invalidates related expressions. Implicit conversion and mutation are refused. See [the supported operations](src/monarch_numpy/rows.py). PyTorch and JAX do not ship with this Pyodide runtime. This NumPy adapter does not implement autograd, XLA, or Monarch's PyTorch dispatcher.
 
+### PyTorch and JAX in a browser
+
+The notebook's tensor backend uses Pyodide and NumPy. The separate
+[Vaso Wasm64 experiment](https://github.com/phi9t/vaso/tree/219a43ece0b01f558bbaf9f146e6d04346dffefa/foundry/native/wasm64)
+runs PyTorch and JAX in Chromium workers using PyJS and Python 3.14.
+It checks real gradients, Inductor compilation and JAX JIT on CPU.
+In that Vaso checkout, run `foundry/build.sh --wasm64 --explain` to preview
+the workflow. The default browser check uses published Emscripten packages.
+Use `browser --built` to qualify local archives after building both families.
+The experiment does not install either framework in this notebook's workers.
+
 ### Choose a process backend
 
 **Workers** is the default. It gives every rank of `this_host().spawn_procs(...)` a dedicated Worker with its own Pyodide, module cache, Tokio runtime and Wasm memory. `this_proc().spawn(...)` stays in the caller's interpreter. The controller transfers a compiled WebAssembly.Module at boot and connects each pair of processes with a MessageChannel. Actor calls, replies and explicit port messages go directly to the destination. Hyperactor frames carry trusted cloudpickle payloads. The browser envelope and Python codec are specific to this port. Keep the page and notebook code trusted.
