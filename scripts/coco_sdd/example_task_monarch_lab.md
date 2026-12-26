@@ -8,5 +8,5 @@
 
 ## Acceptance criteria
 
-- Running `./scripts/build_vendored_monarch_without_tensor_engine.sh` with `MONARCH_VENDOR_WHEEL_ONLY=1` installs torchmonarch 0.4.1 in `third_party/monarch/.venv` and imports `monarch.actor` successfully.
+- Running `./scripts/build_vendored_monarch_without_tensor_engine.sh` with `MONARCH_VENDOR_WHEEL_ONLY=1` installs torchmonarch 0.8.1 in `third_party/monarch/.venv` and imports `monarch.actor` successfully.
 - No edits under `third_party/monarch/` unless absolutely required (prefer repo-owned scripts/examples).

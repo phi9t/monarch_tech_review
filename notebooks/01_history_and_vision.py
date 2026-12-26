@@ -179,7 +179,7 @@ def _(mo):
 
 
 @app.cell
-def _():
+async def _():
     from monarch.actor import Actor, endpoint, current_rank, this_host
 
     class PingPong(Actor):
@@ -194,44 +194,64 @@ def _():
             print(f"{self.name} received: {message} (count: {self.count})")
             return f"pong from {self.name}"
 
-    # Spawn two actors on separate processes
+    # This is an actor-only example. Both processes can run on CPUs.
     host = this_host()
-    procs = host.spawn_procs(per_host={"gpus": 2})
-    actors = procs.spawn("players", PingPong)
+    procs = host.spawn_procs(per_host={"players": 2})
+    try:
+        actors = procs.spawn("players", PingPong)
 
-    # Get individual actors via slicing
-    ping_actor = actors.slice(gpus=0)
-    pong_actor = actors.slice(gpus=1)
+        # Native routing is ready before Python initialization necessarily finishes.
+        await actors.initialized
+        print(actors.actor_class.__name__, actors.region)
+        for rank, address in enumerate(actors.actor_addrs()):
+            print(f"Rank {rank} routes to {address}")
 
-    # Play ping pong — call_one targets a single actor
-    for i in range(3):
-        response = ping_actor.ping.call_one(f"round {i}").get()
-        print(f"Got: {response}")
-        response = pong_actor.ping.call_one(f"round {i}").get()
-        print(f"Got: {response}")
+        # Get individual actors via slicing
+        ping_actor = actors.slice(players=0)
+        pong_actor = actors.slice(players=1)
 
-    # .call() broadcasts to ALL actors and returns a ValueMesh — a dict-like
-    # container mapping each actor's position to its return value.
-    results = actors.ping.call("hello everyone").get()
-    for point, response in results.items():
-        print(f"Actor at {point}: {response}")
+        # Play ping pong — call_one targets a single actor
+        for i in range(3):
+            response = await ping_actor.ping.call_one(f"round {i}")
+            print(f"Got: {response}")
+            response = await pong_actor.ping.call_one(f"round {i}")
+            print(f"Got: {response}")
+
+        # .call() broadcasts to ALL actors and returns a ValueMesh — a dict-like
+        # container mapping each actor's position to its return value.
+        results = await actors.ping.call("hello everyone")
+        for point, response in results.items():
+            print(f"Actor at {point}: {response}")
+
+    finally:
+        await procs.stop()
     return
 
 
 @app.cell
 def _(mo):
     mo.md(r"""
+    ## What changed in Monarch 0.8
+
+    [0.8.0](https://github.com/meta-pytorch/monarch/releases/tag/v0.8.0)
+    enables direct spawning by default. The `initialized` future tells us that
+    Monarch can route to the actors. If construction loads weights or opens a
+    database, wait for a reply from a Python endpoint before using those resources.
+
+    [0.8.1](https://github.com/meta-pytorch/monarch/releases/tag/v0.8.1)
+    exposes the mesh's Python class, coordinate region and addresses in rank
+    order. Try changing the number of players above. Compare the number of
+    addresses with the number of replies to the broadcast. Keep the names
+    `actor_class`, `region` and `actor_addrs` free when defining endpoints.
+
     ## Scalable Messaging
 
     Meshes of actors enable **scalable** messaging through tree-based routing.
 
-    Instead of sending messages individually to every actor, Monarch routes through a
-    **tree of intermediate hosts**, giving **O(log N) broadcast**. The same tree
-    aggregates responses on the way back up, giving **O(log N) reduce** as well.
-
-    This means primitives like barriers and all-reduces are as simple as
-    waiting for an aggregate response — and they scale to thousands of actors
-    without bottlenecking the client.
+    A tree with bounded fanout can reach N workers in O(log N) hops.
+    That depth does not bound the size of the result. A call returning
+    one tensor per worker can still send O(N) bytes to the controller.
+    Reduce or summarize large results near the workers first.
 
     *(See the animated diagrams in the
     [Monarch presentation notebook](https://github.com/meta-pytorch/monarch/blob/main/examples/presentation/presentation.ipynb))*
@@ -287,8 +307,10 @@ def _(mo):
     receive M0 before M1. Messages sent to a mesh of actors behave as if sent individually
     to each destination.
 
-    Each actor handles its messages **sequentially** — it must finish handling a message before
-    the next one is delivered. Different actors in the same process handle messages **concurrently**.
+    Ordinary `@endpoint` methods run sequentially on a given actor. An async
+    `@concurrent_endpoint` can overlap multiple requests on that actor. Protect
+    shared state across suspension points when using it. Different actors in
+    the same process can run concurrently.
     """)
     return
 
@@ -298,7 +320,7 @@ def _(mo):
     mo.md(r"""
     ## Summary
 
-    Monarch uniquely provides:
+    Monarch provides:
 
     1. Scalable messaging using multidimensional meshes of actors
     2. Fault tolerance through supervision trees and `__supervise__`

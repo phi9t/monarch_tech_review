@@ -1,8 +1,8 @@
 # Vendoring `third_party/monarch`
 
-The submodule stays at an **upstream tag** (`v0.4.1` per [AGENTS.md](../../AGENTS.md)). **No mandatory source patches** are required for:
+The submodule stays at an **upstream tag** (`v0.8.1` per [AGENTS.md](../../AGENTS.md)). **No mandatory source patches** are required for:
 
-- Exploring actors with the PyPI **`torchmonarch==0.4.1`** wheel in `third_party/monarch/.venv` (see `./scripts/build_vendored_monarch_without_tensor_engine.sh`).
+- Exploring actors with the PyPI **`torchmonarch==0.8.1`** wheel in `third_party/monarch/.venv` (see `./scripts/build_vendored_monarch_without_tensor_engine.sh`).
 - Presentation notebooks using **`torchmonarch`** from PyPI in the repo root environment.
 
 During development we **did not retain** edits under `third_party/monarch/`; a brief experiment with **`setup.py` RUSTFLAGS** was reverted upstream-style so the submodule matches the tagged tree.
@@ -30,7 +30,7 @@ Older Git versions may reject `git submodule update --init PATH`; use **`--recur
 
 Patches in `optional/` tweak OSS build ergonomics **after** checkout.
 
-[`apply_optional_patches.sh`](../../scripts/vendor_monarch/apply_optional_patches.sh) prefers `git apply` for `0001-…`; if the diff rejects (upstream drift **or overlay already applied**), it **`grep`s for idempotency** and otherwise runs **[`setup_rust_threads_overlay.py`](../../scripts/vendor_monarch/setup_rust_threads_overlay.py)** (exact string swap of the `rustflags = ["-Zthreads=16", …]` line). Regenerate **`0001-…`** from a clean `v0.4.1` tree if that line disappears in a bumped Monarch pin.
+[`apply_optional_patches.sh`](../../scripts/vendor_monarch/apply_optional_patches.sh) prefers `git apply` for `0001-…`; if the diff rejects (upstream drift **or overlay already applied**), it **`grep`s for idempotency** and otherwise runs **[`setup_rust_threads_overlay.py`](../../scripts/vendor_monarch/setup_rust_threads_overlay.py)** (exact string swap of the `rustflags = ["-Zthreads=16", …]` line). Regenerate **`0001-…`** from a clean `v0.8.1` tree if that line disappears in a bumped Monarch pin.
 
 | Patch | Purpose |
 |-------|---------|

@@ -67,7 +67,7 @@ def _(Actor, current_rank, endpoint, random):
 
 
 @app.cell
-def _(Worker, this_host):
+async def _(Worker, this_host):
     # === The Manual Approach ===
     host = this_host()
     procs = host.spawn_procs(per_host={"procs": 4})
@@ -90,7 +90,7 @@ def _(Worker, this_host):
 
         worker_idx = healthy[current_idx % len(healthy)]
         try:
-            result = manual_workers[worker_idx].process.call_one(f"req_{req}").get()
+            result = await manual_workers[worker_idx].process.call_one(f"req_{req}")
             print(f"  Request {req}: Worker {worker_idx} -> OK")
             current_idx += 1
         except Exception:
@@ -104,6 +104,7 @@ def _(Worker, this_host):
     print("  Who checks if failed workers recovered?")
     print("  What if multiple clients need this same pool?")
     print("  What if we have 50 workers across 10 nodes?")
+    await procs.stop()
     return (host,)
 
 
@@ -339,20 +340,20 @@ def _(Actor, endpoint, get_or_spawn_controller):
             return list(self.services.keys())
 
 
-    def _get_registry():
-        return get_or_spawn_controller("service_registry", ServiceRegistry).get()
+    async def _get_registry():
+        return await get_or_spawn_controller("service_registry", ServiceRegistry)
 
-    def get_service(name: str):
-        """Get a service by name."""
-        return _get_registry().get.call_one(name).get()
+    async def get_service(name: str):
+        registry = await _get_registry()
+        return await registry.get.call_one(name)
 
-    def register_service(name: str, service) -> None:
-        """Register a service for discovery."""
-        _get_registry().register.call_one(name, service).get()
+    async def register_service(name: str, service) -> None:
+        registry = await _get_registry()
+        await registry.register.call_one(name, service)
 
-    def list_services() -> list[str]:
-        """List all registered services."""
-        return _get_registry().list_services.call_one().get()
+    async def list_services() -> list[str]:
+        registry = await _get_registry()
+        return await registry.list_services.call_one()
 
     return get_service, list_services, register_service
 
@@ -369,7 +370,7 @@ def _(mo):
 
 
 @app.cell
-def _(Service, Worker, host, register_service):
+async def _(Service, Worker, host, register_service):
     # === Demo 1: Round-Robin Routing ===
     svc_proc = host.spawn_procs(per_host={"procs": 1})
     worker_procs_demo = host.spawn_procs(per_host={"procs": 4})
@@ -382,14 +383,15 @@ def _(Service, Worker, host, register_service):
         procs_per_replica=1,
         fail_rate=0.0,
     )
-    register_service("demo", demo_svc)
+    demo_name = "demo"
+    await register_service(demo_name, demo_svc)
 
     print("=== Round-Robin Demo ===")
     for req_num in range(4):
-        worker, idx = demo_svc.get_replica_with_idx.call_one().get()
-        response = worker.process.call_one(f"req_{req_num}").get()
+        worker, idx = await demo_svc.get_replica_with_idx.call_one()
+        response = await worker.process.call_one(f"req_{req_num}")
         print(f"  Request {req_num}: replica {idx} -> {response}")
-    return
+    return (demo_name,)
 
 
 @app.cell
@@ -404,7 +406,7 @@ def _(mo):
 
 
 @app.cell
-def _(Service, Worker, host, register_service):
+async def _(Service, Worker, host, register_service):
     # === Demo 2: Failure Handling + Recovery ===
     flaky_svc_proc = host.spawn_procs(per_host={"procs": 1})
     flaky_worker_procs = host.spawn_procs(per_host={"procs": 4})
@@ -417,19 +419,19 @@ def _(Service, Worker, host, register_service):
         procs_per_replica=1,
         fail_rate=0.3,
     )
-    register_service("flaky", flaky_svc)
+    await register_service("flaky", flaky_svc)
 
-    def process_with_retry(svc, data, max_retries=3):
+    async def process_with_retry(svc, data, max_retries=3):
         """The canonical pattern: try/except + mark_unhealthy + retry."""
         for attempt in range(max_retries):
             replica, idx = None, None
             try:
-                replica, idx = svc.get_replica_with_idx.call_one().get()
-                return replica.process.call_one(data).get()
+                replica, idx = await svc.get_replica_with_idx.call_one()
+                return await replica.process.call_one(data)
             except Exception:
                 if idx is not None:
                     print(f"    Attempt {attempt + 1}: replica {idx} failed")
-                    svc.mark_unhealthy.call_one(idx).get()
+                    await svc.mark_unhealthy.call_one(idx)
                 else:
                     print(f"    Attempt {attempt + 1}: no healthy replicas")
         raise RuntimeError("All retries exhausted")
@@ -438,22 +440,22 @@ def _(Service, Worker, host, register_service):
     for j in range(5):
         print(f"  Request {j}:")
         try:
-            _result = process_with_retry(flaky_svc, f"data_{j}")
+            _result = await process_with_retry(flaky_svc, f"data_{j}")
             print(f"    Success: {_result}")
         except RuntimeError as e:
             print(f"    {e}")
 
     # Check health after failures
-    status = flaky_svc.get_health_status.call_one().get()
+    status = await flaky_svc.get_health_status.call_one()
     print(f"\nAfter failures: {status['healthy']}/{status['total']} healthy")
     print(f"Unhealthy: {status['unhealthy_indices']}")
 
     # Recover — workers are still alive, they just had transient errors
     print("\nProbing unhealthy replicas...")
-    recovery = flaky_svc.check_health.call_one().get()
+    recovery = await flaky_svc.check_health.call_one()
     print(f"Recovered: {recovery['recovered']}")
 
-    status_after = flaky_svc.get_health_status.call_one().get()
+    status_after = await flaky_svc.get_health_status.call_one()
     print(f"Now: {status_after['healthy']}/{status_after['total']} healthy")
     return
 
@@ -470,15 +472,15 @@ def _(mo):
 
 
 @app.cell
-def _(get_service, list_services):
+async def _(demo_name, get_service, list_services):
     # === Demo 3: Service Discovery ===
     print("=== Service Discovery Demo ===")
-    print(f"Registered services: {list_services()}")
+    print(f"Registered services: {await list_services()}")
 
     # Find the demo service by name — no reference needed
-    discovered = get_service("demo")
-    found_worker = discovered.get_replica.call_one().get()
-    discovery_result = found_worker.process.call_one("found via discovery!").get()
+    discovered = await get_service(demo_name)
+    found_worker = await discovered.get_replica.call_one()
+    discovery_result = await found_worker.process.call_one("found via discovery!")
     print(f"Discovered 'demo' service, got: {discovery_result}")
     return
 

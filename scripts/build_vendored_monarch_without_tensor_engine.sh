@@ -13,7 +13,7 @@
 #       Set to 0 to leave submodule setup.py untouched (then MONARCH_RUST_THREADS has no effect).
 #   MONARCH_RUST_THREADS — passed through setup.py when overlay is on (default 1 here to ease flaky proc-macro builds).
 #   CARGO_BUILD_JOBS — default 1 before `uv sync` / Cargo (helps some flaky rustc / proc-macro jobs).
-#   RUSTUP_TOOLCHAIN — submodule default nightly-2026-01-18 if unset (see third_party/monarch/rust-toolchain).
+#   RUSTUP_TOOLCHAIN — submodule default if unset (see third_party/monarch/rust-toolchain).
 #   TORCHMONARCH_PIP_SPEC — override wheel spec (default: pinned version from ../../pyproject.toml).
 set -euo pipefail
 
@@ -22,12 +22,11 @@ MONARCH_DIR="${ROOT}/third_party/monarch"
 PYPROJECT="${ROOT}/pyproject.toml"
 
 _torch_from_pyproject() {
-  # torchmonarch==0.4.1  →  torchmonarch==0.4.1
   local pin
   pin="$(grep -E 'torchmonarch==[0-9]' "${PYPROJECT}" | head -1 | grep -Eo 'torchmonarch==[^[:space:],]+' | sed 's/torchmonarch==//' | tr -d '"' || true)"
   if [[ -z "${pin}" ]]; then
-    echo "warning: torchmonarch pin not found in pyproject.toml; using 0.4.1" >&2
-    pin="0.4.1"
+    echo "error: torchmonarch pin missing from pyproject.toml" >&2
+    return 1
   fi
   echo "${pin}"
 }
@@ -43,9 +42,7 @@ export USE_TENSOR_ENGINE=0
 export MONARCH_RUST_THREADS="${MONARCH_RUST_THREADS:-1}"
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-1}"
 
-# Monarch upstream pins nightly-2026-01-18; honor unless caller overrides.
-export RUSTUP_TOOLCHAIN="${RUSTUP_TOOLCHAIN:-nightly-2026-01-18}"
-
+# rustup reads the checked-out rust-toolchain unless RUSTUP_TOOLCHAIN is set.
 # Without this, Monarch setup.py ignores MONARCH_RUST_THREADS (always -Zthreads=16).
 export MONARCH_APPLY_SETUP_OVERLAY="${MONARCH_APPLY_SETUP_OVERLAY:-1}"
 

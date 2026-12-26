@@ -17,7 +17,9 @@ def _():
     import time
     import torch
     from monarch.actor import Actor, endpoint, this_host, current_rank
-    from monarch.rdma import RDMABuffer, is_ibverbs_available
+    from monarch.rdma import RDMABuffer, get_rdma_backend, is_ibverbs_available
+
+    print(f"Monarch buffer transport = {get_rdma_backend()}")
 
     return (
         Actor,
@@ -40,8 +42,10 @@ def _(mo):
     "training" time is spent copying weights. Your async system has become a
     weight-syncing system that occasionally does RL.
 
-    This notebook is about making that problem disappear — using RDMA to move
-    weights from trainer to generators so fast it becomes invisible.
+    Check the transport before interpreting a timing. These hardware demos
+    use `is_ibverbs_available()` to select the NIC path and show a worked
+    example otherwise. Notebook 07b also runs the native buffer API over TCP
+    when that fallback is available.
 
     **Want to go deeper?** Check out **07b_weight_sync_deep_dive.py** for ibverbs internals
     and RDMA buffer patterns. This notebook focuses on
@@ -1444,7 +1448,7 @@ def _(mo):
     | Scenario | Solution |
     |----------|----------|
     | Learning RDMA patterns | This notebook + 06b |
-    | Custom RL weight sync | See 06b for `RDMABuffer` + `RDMAAction` patterns |
+    | Custom RL weight sync | See 07b for `RDMABuffer` + `RDMAAction` patterns |
     | General tensor storage | Use TorchStore |
     | Checkpointing | Use TorchStore's `put_state_dict` |
     """)

@@ -163,7 +163,7 @@ def _(mo):
 
 
 @app.cell
-def _(this_host):
+async def _(this_host):
     import os as _os
 
     from monarch.spmd import SPMDActor
@@ -177,17 +177,14 @@ def _(this_host):
         # Spawn processes on the local host
         local_proc_mesh = this_host().spawn_procs(per_host={"gpus": _GPUS_PER_HOST})
 
-        # Spawn SPMDActor — it configures torch elastic env vars automatically
-        spmd_actors = local_proc_mesh.spawn("_SPMDActor", SPMDActor)
-
-        # Get master address/port from the first actor
-        first_values = dict.fromkeys(local_proc_mesh._labels, 0)
-        master_addr, master_port = (
-            spmd_actors.slice(**first_values).get_host_port.call_one(None).get()
-        )
-
-        # Execute training script across all processes
-        spmd_actors.main.call(master_addr, master_port, [_TRAIN_SCRIPT]).get()
+        try:
+            # Pick the first rank as rendezvous host.
+            spmd_actors = local_proc_mesh.spawn("_SPMDActor", SPMDActor)
+            first_values = dict.fromkeys(local_proc_mesh.sizes, 0)
+            master_addr, master_port = await spmd_actors.slice(**first_values).get_host_port.call_one(None)
+            await spmd_actors.main.call(master_addr, master_port, [_TRAIN_SCRIPT])
+        finally:
+            await local_proc_mesh.stop()
 
         print("DDP training completed!")
     return
@@ -201,6 +198,11 @@ def _(mo):
     The `SPMDActor` approach above works, but Monarch provides a higher-level API
     that makes the interactive loop explicit: `serve()` allocates hosts and launches
     workers once, then `run_spmd()` can be called repeatedly on the same hosts.
+
+    `monarch.job.spmd` uses TorchX, installed with this project. The
+    command-list form supports a single node. Pass `name=` to identify
+    this job in the topology and telemetry. For a multi-node `AppDef`,
+    set `AppDef.name` instead.
     """)
     return
 
@@ -232,6 +234,7 @@ def _():
                 _TRAIN_SCRIPT,
             ],
             scheduler="local_cwd",
+            name="ddp-review",
         )
         job.run_spmd()
     return (job,)
@@ -288,7 +291,9 @@ def _(mo):
 
     The examples above use `scheduler="local_cwd"` for single-node training. When
     running on a cluster with a scheduler like SLURM, swap the command list for a
-    `torchx` `AppDef` — the same `serve()` + `run_spmd()` pattern applies:
+    TorchX `AppDef`. Adapt the image, partition, script path and entrypoint to
+    your scheduler. The entrypoint must set up the environment and execute
+    its arguments, for example with `exec "$@"`.
 
     ```python
     from torchx import specs
@@ -299,9 +304,10 @@ def _(mo):
         roles=[
             specs.Role(
                 name="trainer",
-                image="\",
-                entrypoint="torchrun",
+                image="training-workspace",
+                entrypoint="workspace/entrypoint.sh",
                 args=[
+                    "torchrun",
                     "--nnodes=2",
                     "--nproc-per-node=8",
                     "--rdzv-backend=c10d",

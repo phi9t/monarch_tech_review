@@ -45,7 +45,7 @@ def _(mo):
 def _():
     import os
 
-    os.environ["CUDA_VISIBLE_DEVICES"] = "0"
+    os.environ.setdefault("CUDA_VISIBLE_DEVICES", "0")
     if os.environ.get("MONARCH_PRESENTATION_OFFLINE_HF") == "1":
         os.environ["HF_HUB_OFFLINE"] = "1"
 

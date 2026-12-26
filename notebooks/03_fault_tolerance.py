@@ -14,8 +14,7 @@ def _():
 @app.cell
 def _():
     # Shared imports for the notebook
-    import random
-    from monarch.actor import Actor, endpoint, current_rank, MeshFailure, this_host
+    from monarch.actor import Actor, endpoint, MeshFailure, this_host
 
     return Actor, MeshFailure, endpoint, this_host
 
@@ -25,14 +24,10 @@ def _(mo):
     mo.md(r"""
     # Fault Tolerance in Monarch
 
-    In the last notebook, you caught a single error with try/except on a
-    FlakyWorker. That works when you know which actor failed and have a backup
-    ready. But when failures hit every 3 hours across 16,000 GPUs, you need
-    patterns that scale.
+    An endpoint can raise an exception even though its actor is healthy.
+    A crashed process is a different failure. Who receives each error?
 
-    This notebook covers three layers of fault handling
-
-    1. **Try/except with retry** — the 90% solution you'll reach for first
+    1. **Try/except** at the call site for requests with replies
     2. **Supervision trees** — centralized error surfacing for infrastructure builders
     3. **TorchFT** — quorum-based training that continues through failures
     """)
@@ -56,7 +51,7 @@ def _(mo):
 
 
 @app.cell
-def _(Actor, endpoint):
+async def _(Actor, endpoint):
     from monarch.actor import this_proc
 
     class Errorful(Actor):
@@ -66,9 +61,11 @@ def _(Actor, endpoint):
 
     e = this_proc().spawn("errorful", Errorful)
     try:
-        e.say_hello.call_one().get()
+        await e.say_hello.call_one()
     except Exception:
         print("It didn't say hello")
+    finally:
+        await e.stop()
     return
 
 
@@ -102,8 +99,6 @@ def _(mo):
 
 @app.cell
 def _(Actor, MeshFailure):
-    import monarch.actor
-
     class SupervisorActor(Actor):
         def __supervise__(self, failure: MeshFailure):
             print(f"Failure received: {failure}")
@@ -118,21 +113,31 @@ def _(Actor, MeshFailure):
 @app.cell
 def _(mo):
     mo.md(r"""
-    If a `MeshFailure` is not handled by any `__supervise__` in the supervision tree, it will
-    reach the client, where `monarch.actor.unhandled_fault_hook` will be called with the
-    `MeshFailure` object. By default, this function crashes the client process with exit code 1.
+    ### Root-client policy in Monarch 0.8.1
+
+    A fault that propagates to the process's root client reaches
+    `ClientHooks.__supervise__`. A truthy result absorbs it. Returning
+    `False` preserves the default failure path. Hooks run on the client's
+    own thread, so synchronize access to shared data.
+
+    Overriding the old module-level fault hook is deprecated. A
+    `ClientHooks` subclass can also handle specific delivery failures.
+    Install the hook once at process startup, then use
+    `set_client_hooks(None)` to restore defaults.
     """)
     return
 
 
 @app.cell
 def _(MeshFailure):
-    import monarch.actor as _monarch_actor
+    from monarch.actor import ClientHooks, set_client_hooks
 
-    def my_unhandled_fault_hook(failure: MeshFailure) -> None:
-        print(f"Mesh failure was not handled: {failure}")
+    class ReportFailures(ClientHooks):
+        def __supervise__(self, failure: MeshFailure) -> bool:
+            print(f"Mesh failure reached client: {failure}")
+            return False  # Report, then let Monarch apply its default policy.
 
-    _monarch_actor.unhandled_fault_hook = my_unhandled_fault_hook
+    set_client_hooks(ReportFailures())
     return
 
 
@@ -179,7 +184,7 @@ async def _(Actor, MeshFailure, endpoint, this_host):
             self.failure_log = []
             self._supervised = asyncio.Event()
 
-        def __supervise__(self, failure: MeshFailure) -> bool:
+        async def __supervise__(self, failure: MeshFailure) -> bool:
             """Called automatically when an owned child actor fails."""
             self.failure_log.append(str(failure))
             print(f"[Supervisor] Caught failure: {failure}")
@@ -197,22 +202,20 @@ async def _(Actor, MeshFailure, endpoint, this_host):
             """Return failures caught by __supervise__ (as strings)."""
             return list(self.failure_log)
 
-    # Create two separate proc meshes (supervisor and children MUST be on different meshes)
+    # Separate proc meshes isolate the crashing child in this demonstration.
     supervisor_procs = this_host().spawn_procs(per_host={"gpus": 1})
     child_procs = this_host().spawn_procs(per_host={"gpus": 1})
 
-    # Spawn supervisor, passing child procs for it to own
-    supervisor = supervisor_procs.spawn("supervisor", Supervisor, child_procs)
-
-    # Tell supervisor to trigger the child — broadcast() means the error has
-    # no caller to return to, so the actor crashes and supervision fires
-    await supervisor.crash_a_child.call_one()
-
-    # Query the supervisor's failure log
-    failures = await supervisor.get_failure_log.call_one()
-    print(f"\n=== Supervisor's failure log ({len(failures)} entries) ===")
-    for j, f in enumerate(failures):
-        print(f"  [{j}] {f}")
+    try:
+        supervisor = supervisor_procs.spawn("supervisor", Supervisor, child_procs)
+        await supervisor.crash_a_child.call_one()
+        failures = await supervisor.get_failure_log.call_one()
+        print(f"Supervisor received {len(failures)} failure(s)")
+        for failure in failures:
+            print(failure)
+    finally:
+        await supervisor_procs.stop()
+        await child_procs.stop()
     return
 
 
@@ -228,7 +231,10 @@ def _(mo):
 
     Key points:
 
-    - `__supervise__` receives a `MeshFailure`
+    - Each failed rank can produce a separate `MeshFailure`. A slice excluding
+      the failed ranks can keep serving requests.
+    - An async actor's supervision handler can run while the endpoint is
+      suspended at `await`. Actors with only sync endpoints need a sync handler.
     - Return `True` -> "I handled it" (stops propagation up the tree)
     - Return `False` -> escalate to the supervisor's supervisor
     - If no one handles it, the failure reaches the client as an unhandled fault
@@ -399,7 +405,7 @@ def _(mo):
 
     **Key takeaways:**
 
-    1. **Try/except first**: The canonical pattern covers 90% of cases
+    1. Catch endpoint exceptions where a caller expects a reply.
     2. **Supervision trees**: Centralized error surfacing — one place to see
        what went wrong
     3. **Quorum-based training**: Continue with healthy replicas while failed
@@ -412,7 +418,7 @@ def _(mo):
     recovery at scale.
 
     We've built patterns to handle failures. Next: putting it all together —
-    services, weight sync, and async RL loops.
+    distributed tensors and collectives.
 
     ---
 

@@ -17,7 +17,7 @@ def _():
     import time
     import torch
     from monarch.actor import Actor, endpoint, this_host, current_rank
-    from monarch.rdma import RDMABuffer, RDMAAction, is_ibverbs_available
+    from monarch.rdma import RDMABuffer, RDMAAction, get_rdma_backend
 
     return (
         Actor,
@@ -25,7 +25,7 @@ def _():
         RDMABuffer,
         current_rank,
         endpoint,
-        is_ibverbs_available,
+        get_rdma_backend,
         this_host,
         time,
         torch,
@@ -51,9 +51,10 @@ def _(mo):
     1. **ibverbs Internals** — Queue Pairs, Memory Registration, Completion Queues
     2. **RDMA Buffer Patterns** — Three approaches to managing registration and transfers
 
-    *We focus on **ibverbs** because that's what Monarch's RDMA subsystem supports today
-    (InfiniBand and RoCE via Mellanox/NVIDIA ConnectX NICs). EFA (AWS Elastic Fabric Adapter)
-    is a relevant transport but not yet supported — it's actively being worked on.*
+    In Monarch 0.8.1, `get_rdma_backend()` reports `ibverbs`, `tcp` or
+    `none`. Mellanox and AWS EFA devices use the ibverbs path. TCP can
+    exercise the buffer API on a CPU-only machine, but those timings
+    describe socket transfers. They cannot predict NIC offload performance.
     """)
     return
 
@@ -80,8 +81,7 @@ def _(mo):
     └─────────────────────────────────────────────────────────┘
     ```
 
-    We focus on **InfiniBand** and **RoCE** (RDMA over Converged Ethernet) — the two
-    transports Monarch supports today via the ibverbs API.
+    We focus here on **InfiniBand** and **RoCE** (RDMA over Converged Ethernet).
 
     ### Key RDMA Operations
 
@@ -189,52 +189,23 @@ def _(mo):
 @app.cell
 def _(mo):
     mo.md(r"""
-    ### Monarch Using Monarch: RdmaController
+    ### What a buffer operation waits for
 
-    Here's the cool part: **Monarch uses itself** to manage RDMA infrastructure. Looking at
-    the actual Python code in `monarch/_src/rdma/rdma.py`:
+    In [Monarch 0.8.1](https://github.com/meta-pytorch/monarch/blob/v0.8.1/python/monarch/_src/rdma/rdma.py),
+    Python requests native manager initialization for the calling actor's
+    process mesh. The first request starts the work and caches a handle
+    under a lock. Concurrent requests for that mesh reuse the handle.
+    A different mesh in the same process gets its own initialization.
 
-    ```python
-    # From Monarch's RDMA implementation (same symbol is exported on `monarch.actor`)
-    from monarch.actor import get_or_spawn_controller
+    The memory cache is separate. Its key combines the backing object's
+    identity, the starting address and the byte length. Two views of the
+    same tensor storage can share registration if the ranges coincide.
+    The cache holds weak handles, so callers must still keep their data alive.
 
-    class RdmaController(Actor):
-        '''Singleton controller that coordinates RDMA initialization.'''
-
-        def __init__(self):
-            # Track which proc meshes have RDMA initialized
-            self._manager_futures: dict[ProcMesh, Future[RdmaManager]] = {}
-
-        @endpoint
-        async def init_rdma_on_mesh(self, proc_mesh: ProcMesh) -> None:
-            '''Lazily initialize RDMA on a proc mesh.'''
-            if proc_mesh not in self._manager_futures:
-                self._manager_futures[proc_mesh] = Future(
-                    coro=RdmaManager.create(proc_mesh)
-                )
-            await self._manager_futures[proc_mesh]
-
-    # Cached initialization - only runs once per process
-    @functools.cache
-    def _ensure_init_rdma_manager():
-        async def task():
-            controller = await get_or_spawn_controller("rdma_controller", RdmaController)
-            await controller.init_rdma_on_mesh.call_one(current_proc_mesh())
-        return spawn_task(task())
-    ```
-
-    This is **Monarch building Monarch** - the RDMA subsystem uses the same patterns:
-
-    - `get_or_spawn_controller("rdma_controller", RdmaController)` ensures one global controller
-    - The controller lazily initializes RDMA managers per proc mesh
-    - `@functools.cache` ensures we only bootstrap once per process
-    - Under the hood, the actual RDMA operations are in Rust (`RdmaManagerActor`)
-
-    It's actors all the way down.
-
-    Now that we understand the primitives - QPs, MRs, CQs, and how Monarch wraps them -
-    the next question is: **what's the cost of getting them wrong?** Memory registration
-    turns out to be the biggest hidden tax.
+    `RDMABuffer.read_into` schedules one read. For scattered parameters,
+    `RDMAAction.read_remote(dst, src)` adds a read to a plan. The native
+    implementation checks local-memory conflicts and groups operations by
+    backend. Wait for `submit()` to finish before you consume the destination.
     """)
     return
 
@@ -254,8 +225,8 @@ def _(mo):
 
     | Pattern | Registration | Transfer | Trade-off |
     |---------|-------------|----------|-----------|
-    | **Naive** | Every call | Per-buffer | Baseline — pays MR cost every step |
-    | **Contiguous** | Once at init | One bulk read | Fastest, but requires copying to a contiguous region |
+    | **Naive** | New handles per call | Per-buffer | Baseline including handle creation |
+    | **Contiguous** | Once at init | One bulk read | Requires packing into a contiguous region |
     | **Scattered + RDMAAction** | Once at init | Batched plan | Practical — works with non-contiguous layouts |
 
     The benchmark at the end shows the performance difference.
@@ -268,7 +239,9 @@ def _(mo):
     mo.md(r"""
     ### Pattern 1: Naive
 
-    Create a new `RDMABuffer` on every transfer — pays memory registration cost each time:
+    Create fresh `RDMABuffer` handles on every transfer. Monarch may reuse
+    a registered memory region for the same underlying storage. Handle
+    creation time alone cannot establish the number of NIC registrations.
     """)
     return
 
@@ -294,7 +267,7 @@ def _(Actor, RDMABuffer, current_rank, endpoint, time, torch):
 
 
     class NaiveReceiver(Actor):
-        """Receives from naive sender - pays MR cost every step."""
+        """Receives from the sender using fresh handles each step."""
 
         def __init__(self, layer_sizes: list):
             self.layer_sizes = layer_sizes
@@ -319,7 +292,7 @@ def _(Actor, RDMABuffer, current_rank, endpoint, time, torch):
             elapsed_ms = (time.perf_counter() - start) * 1000
             return {"elapsed_ms": elapsed_ms}
 
-    print("NaiveSender: Re-registers all parameters on every call")
+    print("NaiveSender: Creates fresh handles on every call")
     return NaiveReceiver, NaiveSender
 
 
@@ -400,9 +373,9 @@ def _(mo):
     ```python
     # Build the plan once
     action = RDMAAction()
-    action.read_into(handle1, local_buffer1)
-    action.read_into(handle2, local_buffer2)
-    action.read_into(handle3, local_buffer3)
+    action.read_remote(dst=local_buffer1, src=handle1)
+    action.read_remote(dst=local_buffer2, src=handle2)
+    action.read_remote(dst=local_buffer3, src=handle3)
 
     # Execute whenever you want - just one call
     action.submit().get()
@@ -452,8 +425,15 @@ def _(Actor, RDMAAction, RDMABuffer, current_rank, endpoint, time, torch):
             self.action = RDMAAction()
             for i, (size, handle) in enumerate(handles):
                 byte_view = self.layers[i].view(torch.uint8).flatten()
-                self.action.read_into(handle, byte_view)
+                self.action.read_remote(dst=byte_view, src=handle)
             return "Transfer plan ready"
+
+        @endpoint
+        def verify(self) -> bool:
+            return all(
+                bool(torch.all(layer == float(i + 1)))
+                for i, layer in enumerate(self.layers)
+            )
 
         @endpoint
         def receive_step(self) -> dict:
@@ -477,22 +457,25 @@ def _(mo):
 
 
 @app.cell
-def _(
+async def _(
     ContiguousReceiver,
     ContiguousSender,
     NaiveReceiver,
     NaiveSender,
     ScatteredReceiver,
     ScatteredSender,
-    is_ibverbs_available,
+    get_rdma_backend,
     this_host,
 ):
-    def run_benchmark():
+    async def run_benchmark():
         """Compare the three approaches over multiple steps."""
-        if not is_ibverbs_available():
-            print("⚠ RDMA not available on this machine. Skipping benchmark.")
-            print("  Run on an RDMA-capable host to see real results.")
+        backend = get_rdma_backend()
+        if backend == "none":
+            print("No native buffer transport on this platform.")
             return None
+        print(f"Buffer backend = {backend}")
+        if backend == "tcp":
+            print("TCP fallback exercises the API. These timings include socket I/O.")
 
         layer_sizes = [10000, 50000, 20000]  # 80000 floats total
         total_size = sum(layer_sizes)
@@ -502,6 +485,13 @@ def _(
         sender_procs = host.spawn_procs(per_host={"procs": 1})
         receiver_procs = host.spawn_procs(per_host={"procs": 1})
 
+        try:
+            return await measure(sender_procs, receiver_procs, layer_sizes, total_size, num_steps)
+        finally:
+            await receiver_procs.stop()
+            await sender_procs.stop()
+
+    async def measure(sender_procs, receiver_procs, layer_sizes, total_size, num_steps):
         # Spawn all actors
         naive_sender = sender_procs.spawn("naive_s", NaiveSender, layer_sizes)
         naive_receiver = receiver_procs.spawn("naive_r", NaiveReceiver, layer_sizes)
@@ -513,28 +503,28 @@ def _(
         scat_receiver = receiver_procs.spawn("scat_r", ScatteredReceiver, layer_sizes)
 
         # ── WARMUP ──
-        # Force the full RDMA initialization chain (RdmaController spawn,
-        # RdmaManagerActor spawn, QP establishment) so benchmarks measure
-        # only what we intend to measure.
+        # Establish the transport and verify a complete transfer before timing.
         print("Warming up RDMA subsystem...")
-        naive_receiver.warmup.call_one(naive_sender).get()
-        cont_receiver.warmup.call_one(cont_sender).get()
-        scat_receiver.handshake.call_one(scat_sender).get()
-        scat_receiver.receive_step.call_one().get()  # warm the transfer path
-        print("Warmup complete.\n")
+        await naive_receiver.warmup.call_one(naive_sender)
+        await cont_receiver.warmup.call_one(cont_sender)
+        await scat_receiver.handshake.call_one(scat_sender)
+        await scat_receiver.receive_step.call_one()  # warm the transfer path
+        if not await scat_receiver.verify.call_one():
+            raise RuntimeError("Batched transfer failed its layer value check")
+        print("Warmup complete. Verified the scattered layers.\n")
 
         print("=== RDMA Buffer Pattern Benchmark ===")
         print(f"Transferring {total_size} floats ({total_size * 4 / 1024:.1f} KB) x {num_steps} steps\n")
 
         results = {}
 
-        # Pattern 1: Naive (re-register each step)
+        # Pattern 1: Naive (fresh handles each step)
         times = []
         for step in range(num_steps):
-            r = naive_receiver.receive_step.call_one(naive_sender).get()
+            r = await naive_receiver.receive_step.call_one(naive_sender)
             times.append(r["elapsed_ms"])
         results["Naive"] = times
-        print(f"Pattern 1 — Naive (re-register each step):")
+        print("Pattern 1 — Naive (fresh handles each step)")
         for i, t in enumerate(times):
             print(f"  Step {i+1}: {t:.2f}ms")
         print(f"  Average: {sum(times)/len(times):.2f}ms\n")
@@ -542,7 +532,7 @@ def _(
         # Pattern 2: Contiguous (one buffer, one read)
         times = []
         for step in range(num_steps):
-            r = cont_receiver.receive_step.call_one(cont_sender).get()
+            r = await cont_receiver.receive_step.call_one(cont_sender)
             times.append(r["elapsed_ms"])
         results["Contiguous"] = times
         print(f"Pattern 2 — Contiguous (one buffer, one read):")
@@ -551,10 +541,9 @@ def _(
         print(f"  Average: {sum(times)/len(times):.2f}ms\n")
 
         # Pattern 3: Scattered + RDMAAction (batched plan)
-        scat_receiver.handshake.call_one(scat_sender).get()  # rebuild plan
         times = []
         for step in range(num_steps):
-            r = scat_receiver.receive_step.call_one().get()
+            r = await scat_receiver.receive_step.call_one()
             times.append(r["elapsed_ms"])
         results["Scattered"] = times
         print(f"Pattern 3 — Scattered + RDMAAction (batched plan):")
@@ -562,34 +551,26 @@ def _(
             print(f"  Step {i+1}: {t:.2f}ms")
         print(f"  Average: {sum(times)/len(times):.2f}ms\n")
 
-        print("=== What's Happening ===")
-        print("Naive: Re-registers MRs + sequential per-layer reads (~9ms)")
-        print("Contiguous: One MR, one read — fewest round trips (~3ms)")
-        print("Scattered + RDMAAction: Pre-built transfer plan (~8ms, Python overhead)")
-
         return results
 
-    benchmark_results = run_benchmark()
+    await run_benchmark()
     return
 
 
 @app.cell
 def _(mo):
     mo.md(r"""
-    **What the benchmark shows:**
+    **Reading the results**
 
-    - **Naive** (~9ms): Re-registers MRs each step, plus sequential per-layer reads.
-      At larger buffer sizes the MR cost grows, but here it's masked by Python overhead.
-    - **Contiguous** (~3ms): One MR, one `read_into()` — fewest round trips wins.
-      The trade-off: in practice, model parameters aren't contiguous, so you'd need
-      to copy into a contiguous staging buffer first.
-    - **Scattered + RDMAAction** (~8ms): Pre-built transfer plan, works with non-contiguous
-      layouts. Currently has Python overhead from the batching logic; lowering `RDMAAction`
-      into Rust will close the gap with Contiguous.
+    The naive path requests fresh handles for each layer. The contiguous
+    path fetches a single handle and issues one read, excluding any cost of
+    packing separate parameters. The scattered path reuses an existing
+    transfer plan. Its timed interval excludes the handshake.
 
-    The key lesson: **minimize round trips.** Whether that means packing into one buffer
-    or batching via `RDMAAction`, the goal is the same — fewer Python-to-Rust-to-NIC
-    transitions per sync.
+    Compare the step times on the same backend. These are end-to-end
+    receiver timings on a single host, including endpoint calls where
+    present. To isolate network costs, increase the payload, move the
+    actors to separate hosts and measure the packing step separately.
     """)
     return
 
@@ -604,15 +585,10 @@ def _(mo):
 
     1. **ibverbs internals** — QPs, MRs, CQs: the primitives that make RDMA work, and how
        Monarch's actor model wraps them into composable connections
-    2. **RDMA buffer patterns** — From naive re-registration to contiguous buffers
+    2. **RDMA buffer patterns** — From fresh handles to contiguous buffers
        and batched transfer plans via `RDMAAction` — minimizing Python round trips
 
-    We focused on **ibverbs** specifically because that's what Monarch's RDMA subsystem
-    supports today (InfiniBand and RoCE via Mellanox/NVIDIA ConnectX NICs). EFA (Elastic
-    Fabric Adapter, used on AWS) is a relevant transport but not yet supported — it's
-    actively being worked on.
-
-    The main notebook (06) covers the high-level patterns for async RL weight sync —
+    The main notebook (07) covers the high-level patterns for async RL weight sync —
     magic pointers, CPU staging, circular buffers, and DTensor re-sharding. This notebook
     showed the RDMA specifics underneath: what the NIC is actually doing and how to avoid
     paying unnecessary costs on the hot path.

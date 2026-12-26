@@ -38,8 +38,7 @@ def _():
     if os.environ.get("MONARCH_PRESENTATION_OFFLINE_HF") == "1":
         os.environ["HF_HUB_OFFLINE"] = "1"
         os.environ["TRANSFORMERS_OFFLINE"] = "1"
-    # Note: CUDA_VISIBLE_DEVICES is set per-actor in setup()
-    # Note: PYTORCH_ALLOC_CONF is set at module level for RDMA
+    # Actors select a logical device within the inherited scheduler allocation.
 
     import sys
     _src_dir = os.path.abspath(os.path.join(os.path.dirname(__file__) if "__file__" in dir() else os.getcwd(), "..", "src"))
@@ -90,13 +89,11 @@ def _():
     # RL primitives (shared dataclasses)
     from rl_primitives import Trajectory, TrainMetrics
 
-    # RDMA imports (with fallback)
-    try:
-        from monarch.rdma import RDMABuffer, is_ibverbs_available
-        _rdma_available = is_ibverbs_available()
-    except Exception:
-        RDMABuffer = None
-        _rdma_available = False
+    from monarch.rdma import RDMABuffer, get_rdma_backend, is_ibverbs_available
+
+    # Keep the direct state-dict fallback for this training example on TCP.
+    print(f"Monarch buffer transport = {get_rdma_backend()}")
+    _rdma_available = is_ibverbs_available()
 
     def rdma_available():
         return _rdma_available
@@ -200,8 +197,8 @@ def _(mo):
     - **`spawn()` is asynchronous** -- it returns immediately, and `__init__` runs in
       the remote process before the first endpoint call. But you don't control *when*,
       and you can't confirm it completed. An explicit `setup()` call lets you sequence
-      initialization (e.g., set `CUDA_VISIBLE_DEVICES` and confirm it took effect before
-      loading a model).
+      initialization. In Monarch 0.8, `initialized` alone establishes native routing.
+      A successful `setup()` reply confirms the model has loaded.
     - **Coordination** -- you often need to initialize actors in a specific order (set up
       the trainer before generators try to sync weights). Endpoint calls give you that
       sequencing; `__init__` doesn't.
@@ -378,10 +375,9 @@ def _(mo):
       buffer slot for generators to pull from
     - **`evaluate_zorplex()`** — runs deterministic evaluation for before/after comparison
 
-    **GPU assignment note:** Monarch doesn't assign GPUs automatically —
-    `spawn_procs` creates processes, but it's up to you to set
-    `CUDA_VISIBLE_DEVICES` in `setup()`. Here, the trainer hardcodes GPU 0
-    and generators use GPU 1+.
+    **GPU assignment** uses the devices visible to the job. The trainer selects
+    logical GPU 0 and each generator selects GPU 1 + its rank. If you have
+    fewer devices, reduce the generator count before starting the run.
 
     **Circular buffer with CPU staging** (from [NB07](./07_rdma_weight_sync.html)): After each training step,
     weights are copied GPU -> CPU into a circular buffer slot. Generators read
@@ -395,7 +391,10 @@ def _(mo):
     Each slot is a single **contiguous** CPU buffer — all parameters packed
     end-to-end. This means one RDMA read transfers the entire model. An
     alternative is keeping parameters scattered and batching reads with
-    `RDMAAction`. We go into the different patterns and trade-offs in [NB07b](./07b_weight_sync_deep_dive.html).
+    `RDMAAction`. Compare the patterns in [NB07b](./07b_weight_sync_deep_dive.html)
+    and the [upstream WeightBridge example](https://github.com/meta-pytorch/monarch/tree/v0.8.1/examples/weightbridge).
+    Here we deliberately reserve the buffer path for ibverbs. On a host
+    reporting `tcp` or `none`, this trainer sends a state dictionary instead.
     """)
     return
 
@@ -442,18 +441,17 @@ def _(
         @endpoint
         def setup(self) -> dict:
             """Heavy initialization: load model, create optimizer, set up circular buffer."""
-            import os
-
             if self._ready:
                 return {"status": "already_ready"}
 
             # Trainer always uses GPU 0
-            os.environ["CUDA_VISIBLE_DEVICES"] = "0"
-            self.device = "cuda" if torch.cuda.is_available() else "cpu"
+            self.device = self.device_config if torch.cuda.is_available() else "cpu"
+            if self.device == "cuda":
+                torch.cuda.set_device(0)
             self.policy_version = 0
             self.train_steps = 0
 
-            print(f"[Trainer:{self.rank}] Loading model {self.model_name} on GPU 0...")
+            print(f"[Trainer:{self.rank}] Loading model {self.model_name} on {self.device}...")
 
             self.tokenizer = AutoTokenizer.from_pretrained(self.model_name)
             self.model = AutoModelForCausalLM.from_pretrained(
@@ -479,10 +477,10 @@ def _(
             self._slots = [
                 torch.empty(total_bytes, dtype=torch.uint8)
                 for _ in range(self.n_buffer_slots)
-            ]
+            ] if rdma_available() else []
 
             self._slot_handles = []
-            if rdma_available() and RDMABuffer is not None:
+            if rdma_available():
                 try:
                     for slot in self._slots:
                         self._slot_handles.append(RDMABuffer(slot))
@@ -490,6 +488,7 @@ def _(
                 except Exception as e:
                     print(f"[Trainer:{self.rank}] RDMA registration failed: {e}")
                     self._slot_handles = []
+                    self._slots = []
 
             self._param_meta = {}
             offset = 0
@@ -514,6 +513,8 @@ def _(
 
         def _publish_weights(self):
             """Copy GPU params to the current circular buffer slot (D2H)."""
+            if not self._slot_handles:
+                return
             slot_idx = self.policy_version % self.n_buffer_slots
             slot = self._slots[slot_idx]
             for name, p in self.model.named_parameters():
@@ -522,7 +523,8 @@ def _(
                 slot[off:off + nbytes].copy_(
                     p.data.view(-1).view(torch.uint8).cpu(), non_blocking=True
                 )
-            torch.cuda.synchronize()  # Ensure D2H complete before RDMA reads
+            if self.device == "cuda":
+                torch.cuda.synchronize()  # Ensure D2H complete before RDMA reads
 
         @endpoint
         def get_weight_handle(self) -> tuple:
@@ -540,7 +542,7 @@ def _(
         @endpoint
         def get_state_dict(self) -> tuple[dict, int]:
             """Fallback: get state dict directly (when RDMA not available)."""
-            return self.model.state_dict(), self.policy_version
+            return {k: v.detach().to("cpu", copy=True) for k, v in self.model.state_dict().items()}, self.policy_version
 
         @endpoint
         def get_version(self) -> int:
@@ -600,8 +602,7 @@ def _(
             else:
                 avg_loss = torch.tensor(0.0)
 
-            # Bump version, then publish weights to the new slot.
-            # Safe because Monarch actors process endpoints sequentially.
+            # Metrics report the post-step version. Both loops compare samples to the prior version.
             self.policy_version += 1
             self._publish_weights()
             self.train_steps += 1
@@ -760,19 +761,18 @@ def _(
         @endpoint
         def setup(self) -> dict:
             """Heavy initialization: load model, create weight buffer."""
-            import os
-
             if self._ready:
                 return {"status": "already_ready"}
 
             # Generators use GPU 1 + rank (trainer uses GPU 0)
             gpu_id = 1 + self.rank
-            os.environ["CUDA_VISIBLE_DEVICES"] = str(gpu_id)
-            self.device = "cuda" if torch.cuda.is_available() else "cpu"
+            self.device = self.device_config if torch.cuda.is_available() else "cpu"
+            if self.device == "cuda":
+                torch.cuda.set_device(gpu_id)
             self.policy_version = 0
             self.generations = 0
 
-            print(f"[GeneratorWorker:{self.rank}] Loading model {self.model_name} on GPU {gpu_id}...")
+            print(f"[GeneratorWorker:{self.rank}] Loading model {self.model_name} on {self.device}...")
 
             self.tokenizer = AutoTokenizer.from_pretrained(self.model_name)
             self.model = AutoModelForCausalLM.from_pretrained(
@@ -788,7 +788,7 @@ def _(
             self._sync_buf = None  # CPU staging buffer for RDMA weight sync
 
             self._ready = True
-            print(f"[GeneratorWorker:{self.rank}] Ready on GPU {gpu_id}!")
+            print(f"[GeneratorWorker:{self.rank}] Ready on {self.device}!")
 
             return {"status": "ready", "rank": self.rank, "gpu": gpu_id}
 
@@ -1376,7 +1376,7 @@ def _(NUM_GENERATORS, NUM_STEPS, TimingEvent, TimingStats, time):
 
                 # Staleness should be 0: we generated with current policy and
                 # train immediately. This contrasts with async mode.
-                batch_staleness = [metrics.policy_version - t.policy_version for t in batch]
+                batch_staleness = [metrics.policy_version - 1 - t.policy_version for t in batch]
                 stats.staleness.extend(batch_staleness)
 
                 # Sync weights to all generators (broadcast)
@@ -1524,7 +1524,7 @@ def _(
 
                 # Measure staleness: in async mode, trajectories may have been
                 # generated with an older policy version.
-                batch_staleness = [metrics.policy_version - t.policy_version for t in batch]
+                batch_staleness = [metrics.policy_version - 1 - t.policy_version for t in batch]
                 with lock:
                     stats.staleness.extend(batch_staleness)
 
@@ -1788,7 +1788,7 @@ def _(async_stats, mo, sync_stats):
     data -- the log-probabilities computed during training don't match the policy
     that generated the trajectory.
 
-    We measure staleness as `trainer_version - trajectory_version` at each
+    We subtract the trajectory version from the pre-update trainer version at each
     training step:
 
     | Metric | SYNC | ASYNC |
@@ -1888,9 +1888,9 @@ def _(mo):
     When you run the training loop, here's what each layer does:
 
     **Actor isolation**: Each actor (trainer, generators, buffer, zorplex workers)
-    runs in its own process with its own GPU assignment. `CUDA_VISIBLE_DEVICES` is
-    set in `setup()`, not at spawn time -- the `procs` dimension in `spawn_procs`
-    is just a dimension name, not a GPU assignment.
+    runs in its own process. The trainer and generators use `torch.cuda.set_device`
+    in `setup()` to select a logical GPU within the inherited `CUDA_VISIBLE_DEVICES`
+    mask. The `procs` dimension names a coordinate in the process mesh.
 
     **Weight sync data flow** (circular buffer + CPU staging from [NB07](./07_rdma_weight_sync.html)):
     ```
@@ -1899,7 +1899,9 @@ def _(mo):
     - Trainer publishes weights to a circular buffer after each train step
     - Generators pull from the buffer via RDMA into a CPU staging buffer
     - Explicit H2D copy scatters into GPU model parameters
-    - The circular buffer has 3 slots, so training never blocks on reads
+    - Three slots allow overlap. An outstanding read must finish before the
+      writer wraps around to that slot. A production implementation should
+      track acknowledgments before reuse.
     - **Future improvement**: ideally we'd load from the trainer's CPU buffer
       directly into the model's `state_dict`, skipping the staging copy.
       We hit `RDMABuffer` bugs doing that, so for now we use the extra buffer.

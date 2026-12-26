@@ -17,18 +17,42 @@ def _(mo):
     # Distributed Tensors in Monarch
 
     Monarch can broadcast tensor compute to a mesh of processes, allowing a single
-    controller to do distributed tensor compute.
+    controller to do distributed tensor compute. Start by collecting two
+    small CPU shards into Python. The explicit sum gives us a reference
+    for the distributed reduction below. The CPU reference uses endpoints,
+    while the CUDA path uses the tensor engine and collective operations.
     """)
     return
 
 
 @app.cell
-def _():
+async def _(mo):
     import monarch
     import torch
     import torch.nn as nn
-    from monarch.actor import this_host
+    from monarch.actor import Actor, current_rank, endpoint, this_host
 
+    # A CPU reference computes the sum explicitly at the controller.
+    class Shard(Actor):
+        @endpoint
+        def partial(self) -> list[int]:
+            _rank = current_rank().rank
+            return (torch.arange(3, device="cpu") + _rank).tolist()
+
+    _workers = this_host().spawn_procs({"shards": 2})
+    try:
+        _shards = _workers.spawn("reference", Shard)
+        _parts = await _shards.partial.call()
+        _matrix = torch.tensor(list(_parts.values()), device="cpu")
+        print("CPU shards", _matrix.tolist())
+        print("Controller sum", _matrix.sum(dim=0).tolist())
+    finally:
+        await _workers.stop()
+
+    mo.stop(
+        torch.cuda.device_count() < 2,
+        mo.md("The reference ran on CPU. The tensor-engine examples below need at least two CUDA devices."),
+    )
     torch.set_default_device("cuda")
     return monarch, nn, this_host, torch
 
@@ -46,7 +70,7 @@ def _(mo):
 
 @app.cell
 def _(this_host):
-    mesh = this_host().spawn_procs({"gpu": 8})
+    mesh = this_host().spawn_procs({"gpu": 2})
     print(mesh.to_table())
     return (mesh,)
 
@@ -215,14 +239,17 @@ def _(mo):
     ## Remote GPUs
 
     We can also connect to remote GPUs reserved from some scheduler.
-    Here we simulate a multi-host setup locally:
+    Here we simulate a multi-host setup locally. Four additional processes
+    need their own GPU capacity. This section runs on hosts with at least
+    six visible GPUs and requires the native tensor engine.
     """)
     return
 
 
 @app.cell
-def _(this_host, torch):
-    remote_mesh = this_host().spawn_procs({"host": 4, "gpu": 4})
+def _(mo, this_host, torch):
+    mo.stop(torch.cuda.device_count() < 6, mo.md("The multi-host example needs six CUDA devices."))
+    remote_mesh = this_host().spawn_procs({"host": 2, "gpu": 2})
 
     print(remote_mesh.to_table())
     with remote_mesh.activate():
@@ -335,7 +362,7 @@ def _(monarch, torch):
                 param, grad = todo
                 grad.reduce_("dp", "sum")
                 todo = next(it, None)
-                param += 0.01 * grad
+                param -= 0.01 * grad
 
     return
 
@@ -420,7 +447,7 @@ def _(comms, monarch, nn, torch):
                     comm_grad.reduce_("dp", "sum")
                 borrow.drop()
                 todo = next(it, None)
-                param += 0.01 * grad
+                param -= 0.01 * grad
 
 
 
