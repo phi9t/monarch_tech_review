@@ -24,6 +24,7 @@ def check(page: Page, url: str, chapters: list[str]):
     ready(page)
     expect(page.locator(".out").first).to_contain_text("Seat 3")
     expect(page.locator(".wasm-stats").first).to_contain_text("Mailboxes")
+    expect(page.locator(".wasm-stats").first).to_contain_text("4 Tokio deliveries")
     expect(page.locator(".wasm-stats").first).to_contain_text("Mesh geometry")
     page.locator("#step").press("Home")
     expect(page.locator("#ticks")).to_have_text("1 / 16")
@@ -50,6 +51,17 @@ def check(page: Page, url: str, chapters: list[str]):
             expect(
                 page.locator(".wasm-stats").filter(has_text="Channel protocol").first
             ).to_be_visible()
+        if chapter == "32":
+            expect(page.locator(".out").first).to_contain_text(
+                "Tokio receiver deliveries 3"
+            )
+            expect(page.locator(".out").nth(2)).to_contain_text(
+                "Values from resumed tasks [19, 81]"
+            )
+            expect(page.locator(".out").nth(3)).to_contain_text("Rust turns")
+            expect(page.locator(".out").last).to_contain_text(
+                "Independent worker state verified"
+            )
         if chapter == "31":
             expect(page.locator(".out").first).to_contain_text("Rust / Wasm ABI 1")
             expect(page.locator(".out").nth(4)).to_contain_text(

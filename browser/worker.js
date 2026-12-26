@@ -1,10 +1,11 @@
 // The worker owns one interpreter and one chapter. Termination also stops a stuck cell.
-let py, run;
-const calls = {mesh:0, mail:0, cast:0, wire:0};
+let py, run, runtime;
+const calls = {mesh:0, mail:0, cast:0, wire:0, duplex:0, tokio:0};
 async function boot(files, wasm) {
   // One instance per kernel. Only scalar functions cross the boundary.
   const binary=Uint8Array.from(atob(wasm), ch=>ch.charCodeAt(0));
-  const {instance}=await WebAssembly.instantiate(binary, {});
+  const {module,instance}=await WebAssembly.instantiate(binary, {});
+  runtime=instance.exports;
   const exports={};
   for(const [name,fn] of Object.entries(instance.exports)){
     if(typeof fn!=='function')continue;
@@ -15,6 +16,22 @@ async function boot(files, wasm) {
     };
   }
   if(exports.monarch_abi()!==1)throw Error('Incompatible Monarch WebAssembly ABI');
+  exports.tokio_peer = text => runPeer(module, JSON.parse(text));
+  // Only the host touches the wall clock. The Rust task has reached its
+  // oneshot wait before we return the Promise to Python.
+  exports.tokio_delay = async (ms, value) => {
+    if(!Number.isInteger(ms)||ms<0||ms>60000||!Number.isInteger(value)||value<0||value>0x7fffffff)
+      throw RangeError('Expected 0–60000 ms and a nonnegative signed 32-bit value');
+    const ticket=exports.tokio_arm();
+    if(ticket<=0)throw Error('Could not start the Tokio task');
+    const deadline=performance.now()+ms;
+    do {
+      await new Promise(resolve=>setTimeout(resolve,Math.max(0,Math.ceil(deadline-performance.now()))));
+    } while(performance.now()<deadline);
+    const delivered=exports.tokio_signal(ticket,value);
+    if(delivered!==value)throw Error('The timer task was already closed');
+    return delivered;
+  };
   self.monarchWasm=Object.freeze(exports);
   let lastError;
   for (const base of [
@@ -41,8 +58,10 @@ self.onmessage = async ({data}) => {
   try {
     if (data.type === 'boot') return await boot(data.files, data.wasm);
     for(const k of Object.keys(calls))calls[k]=0;
+    const initial=runtime.tokio_receives();
     const output = await run(data.code, data.number);
-    postMessage({type:'result', calls, ...JSON.parse(output)});
+    const delivered=runtime.tokio_receives()-initial;
+    postMessage({type:'result', calls, delivered, ...JSON.parse(output)});
   } catch (error) {
     postMessage({type:'fatal', message:String(error)});
   }

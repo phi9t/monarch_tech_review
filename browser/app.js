@@ -170,7 +170,8 @@ function render() {
   $('#read').textContent = $('#reference strong').textContent = chapter.tour ? 'Source tour' : 'Native notebook';
   $('#native').textContent = chapter.tour ? 'Lab source ↗' : 'Source ↗';
   $('#reference .hint').textContent = key(chapter)==='30' ?
-    'These excerpts come from the browser port in this repository. The upstream Python and Rust readings are in chapters 09–29.' : chapter.tour ?
+    'These excerpts come from the browser port in this repository.' : key(chapter)==='32' ?
+    'Follow the links from the upstream receiver and framer to the browser adapters in this repository.' : chapter.tour ?
     'Read these excerpts from Monarch 0.8.1 alongside the experiment. Follow each link for the surrounding code on GitHub.' :
     'Read the full marimo lesson here. Run the native code on a compatible host, or close this view to experiment in Python in this tab.';
   const dir=chapter.tour?'browser/lessons/':'notebooks/';
@@ -291,13 +292,14 @@ async function execute(list,next=false) {
       },'inspect');
       c.out.append(inspect);
     }
-    const labels={mesh:'Mesh geometry',mail:'Mailboxes',cast:'Cast tree',wire:'Channel protocol'};
+    const labels={mesh:'Mesh geometry',mail:'Mailboxes',cast:'Cast tree',wire:'Channel protocol',duplex:'Async stream',tokio:'Tokio'};
     const counts=Object.entries(result.calls).filter(([,v])=>v>0);
     if(counts.length){
       const stats=el('details','wasm-stats');
-      stats.append(el('summary',null,'Rust / Wasm  ·  '+counts.reduce((a,[,n])=>a+n,0).toLocaleString()+' calls'));
+      const delivered=result.delivered?'  ·  '+result.delivered+' Tokio '+(result.delivered===1?'delivery':'deliveries'):'';
+      stats.append(el('summary',null,'Rust / Wasm  ·  '+counts.reduce((a,[,n])=>a+n,0).toLocaleString()+' calls'+delivered));
       for(const [key,n] of counts)stats.append(el('div',null,labels[key]+' · '+n.toLocaleString()));
-      stats.append(el('p',null,'Counts are calls into compiled Rust during this cell, including queries. One actor request can require many calls.'));
+      stats.append(el('p',null,'Calls include queries. Tokio deliveries count released handler tickets in this worker, before Python runs the handler. Peer workers have independent counters.'));
       c.out.append(stats);
     }
     if (result.error) {

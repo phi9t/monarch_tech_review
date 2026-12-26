@@ -1,4 +1,4 @@
-"""Keep upstream sender ordering and the entire synchronous reorder buffer."""
+"""Keep upstream sender ordering and the entire Tokio-backed receiver."""
 
 from hashlib import sha256
 from pathlib import Path
@@ -26,5 +26,17 @@ def generate(root: Path) -> dict[str, str]:
         "Debug, Serialize, Deserialize, Clone, Named, AttrValue, PartialEq",
         "Debug, Clone, PartialEq",
     )
-    receiver = "".join(receive[:7] + receive[29:30] + receive[307:534])
+    # Keep the receiver's async and try_recv paths, channel constructors,
+    # reorder buffers and live snapshot logic. Addresses and session IDs
+    # are supplied by our local adapter instead of native transports.
+    snapshot = "".join(order[39:102]).replace(
+        "Debug, Clone, Serialize, Deserialize, PartialEq, Named, AttrValue",
+        "Debug, Clone, PartialEq",
+    )
+    receiver = (
+        "".join(receive[:7] + receive[12:22])
+        + snapshot
+        + "}\n"
+        + "".join(receive[29:534])
+    )
     return {"sender": sender, "receiver": receiver}

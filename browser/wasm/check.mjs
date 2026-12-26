@@ -78,4 +78,29 @@ for(let trace=0;trace<65536;trace++){
   while(seen.has(high+1))high++;
   assert.equal(core.wire_watermark(trace,4),high);
 }
+// A burst larger than Tokio's cooperative poll budget must not release the
+// drain marker before the missing prefix and its buffered successors.
+const box=core.mail_open(), prior=core.tokio_receives(), drains=core.tokio_drains();
+const pending=core.tokio_arm();
+assert.equal(core.tokio_waiting(),1);
+for(let i=1024;i>=1;i--)assert.equal(core.mail_admit(box,i,i),i===1?1024:0);
+assert.equal(core.tokio_receives()-prior,1024);
+assert.equal(core.tokio_drains()-drains,1024);
+assert.equal(core.tokio_signal(pending,42),42);
+assert.equal(core.tokio_signal(pending,42),-1);
+assert.equal(core.tokio_waiting(),0);
+for(let i=1;i<=1024;i++){
+  assert.equal(core.mail_claim(box),i);
+  assert.equal(core.mail_complete(box,i),1);
+}
+assert.equal(core.mail_close(box),1);
+for (const length of [0,1,17,63,257,4096]) {
+  for (let capacity=1;capacity<=32;capacity++) {
+    const turns=Math.ceil((length+8)/capacity);
+    assert.equal(core.duplex_transfer(capacity,length,1,0),turns);
+    assert.equal(core.duplex_transfer(capacity,length,1,1),turns===1?1:-2);
+    if(length>0)assert.equal(core.duplex_transfer(capacity,length,1,2),-3);
+  }
+}
 console.log('Pass · zero imports, mailbox isolation, 120 shapes, 360 cast trees, framing, 1,681 ordered pairs and 65,536 ACK traces');
+console.log('Pass · Tokio task wakeup, 1,024 reversed tickets and 544 duplex transfers');

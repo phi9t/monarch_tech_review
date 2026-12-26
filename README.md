@@ -4,12 +4,13 @@
 
 Change `width = 4` to `width = 2` in the first cell and press **Shift + Enter**. The mesh inspector will show two actors and eight events. Scrub through the trace to see which messages were enqueued before either actor replied.
 
-The **32 chapters** contain **164 editable Python cells**. **Run chapter** restarts Python and runs the cells in order. **Ctrl/⌘ + Enter** runs one cell without moving. Add a scratch cell to query live objects. **Stop** terminates the worker even during an infinite loop. Edits stay in this browser when local storage is available. The **.ipynb** download includes your edits, the pure Python transport and the Zorplex tasks for a fresh Python 3.11+ Jupyter kernel. The compiled Rust path runs in the browser edition.
+The **33 chapters** contain **170 editable Python cells**. **Run chapter** restarts Python and runs the cells in order. **Ctrl/⌘ + Enter** runs one cell without moving. Add a scratch cell to query live objects. **Stop** terminates the worker even during an infinite loop. Edits stay in this browser when local storage is available. The **.ipynb** download includes your edits, the pure Python transport and the Zorplex tasks for a fresh Python 3.11+ Jupyter kernel. The compiled Rust path runs in the browser edition.
 
 You can also [download index.html](https://github.com/phi9t/monarch_tech_review/raw/refs/heads/main/docs/index.html) and open it in a current browser. The notebook loads the pinned Pyodide 314.0.8 distribution from jsDelivr, so leave network access enabled. Code runs locally in a Web Worker. Only run code you trust.
 
 ## Where to start
 
+- To test Tokio in a browser, open [32 · Tokio on a browser thread](https://phi9t.github.io/monarch_tech_review/#32). Wake a Rust task from JavaScript, cancel partial reads and inspect two independent workers. See [what still needs a host](browser/wasm/PORTABILITY.md).
 - To run the Rust receiver directly, open [31 · Hyperactor in WebAssembly](https://phi9t.github.io/monarch_tech_review/#31). Inject gaps, replay duplicates, then check all 12 normal handler admissions and completions. Expand **Rust / Wasm** below a cell to see its calls into the compiled module.
 - To inspect the runtime itself, open [30 · How Monarch runs in this tab](https://phi9t.github.io/monarch_tech_review/#30). Compare the same rank and process-identity probe in WebAssembly and native Python.
 - For an end-to-end debugging problem, open [29 · Did the trainer commit?](https://phi9t.github.io/monarch_tech_review/#29). Change which sampler holds stale weights. Check the repaired gradient against a finite difference and retry the update after losing the acknowledgement.
@@ -20,7 +21,7 @@ You can also [download index.html](https://github.com/phi9t/monarch_tech_review/
 
 ## What executes
 
-The browser uses **CPython compiled to WebAssembly** and the **Monarch 0.8.1 Python actor frontend**. [The port builder](browser/port.py) extracts upstream definitions from the pinned submodule, including `Actor`, `ActorMesh`, `@endpoint`, mesh operations, result access, signature checks, errors and client hooks. [The worker](browser/worker.js) also instantiates [a second WebAssembly module](docs/monarch.wasm) compiled from pinned Rust code. Mesh rank conversion and selection, Hyperactor sequence assignment and receiver reordering execute in Rust. [The Python transport](browser/runtime.py) owns message copies and handler tasks. Ranks share one interpreter. The Rust queue selects which handler runs next. The cast and channel exercises call the compiled algorithms directly. [Build details and limitations](browser/wasm/README.md) describe each boundary.
+The browser uses **CPython compiled to WebAssembly** and the **Monarch 0.8.1 Python actor frontend**. [The port builder](browser/port.py) extracts upstream definitions from the pinned submodule, including `Actor`, `ActorMesh`, `@endpoint`, mesh operations, result access, signature checks, errors and client hooks. [The worker](browser/worker.js) also instantiates [a second WebAssembly module](docs/monarch.wasm) compiled from pinned Rust code. Mesh rank conversion and selection, Hyperactor sequence assignment and receiver reordering execute in Rust. [The Python transport](browser/runtime.py) owns message copies and handler tasks. Ranks share one interpreter. Tokio 1.54.1 drives an upstream Hyperactor receiver task per mailbox. The Rust queue selects which handler runs next. The cast and channel exercises call the compiled algorithms directly. [Build details and limitations](browser/wasm/README.md) describe each boundary.
 
 The published `torchmonarch` wheels use native bindings. The port implements the subset used in the lessons. Use `await` for pending results. It does not reproduce process isolation, native fault termination, scheduling, serialization costs or hardware performance. The trace shows event order and retains up to 5,000 events per cell. The browser's tensor, network and quorum exercises use explicit arithmetic and local buffers. Use **Native notebook** for the full marimo lessons in chapters 01–08. Chapters 09–29 include 63 guided Python and Rust excerpts under **Source tour**. These readings are extracted from the pinned checkout. The chapter 27 example is a separate Rust application for native builds. The browser loads its own precompiled Rust components. The timing and histogram fixtures in chapters 19 and 28 are projections from real CPU runs. The chapters identify modeled protocols and synthetic data separately.
 
@@ -63,6 +64,7 @@ The published `torchmonarch` wheels use native bindings. The port implements the
 | [29 · Capstone](https://phi9t.github.io/monarch_tech_review/#29) | Replay one stale shard and recover a committed update after a lost reply. |
 | [30 · Browser port](https://phi9t.github.io/monarch_tech_review/#30) | Inspect the loaded module, count distinct processes and trace a copied payload. |
 | [31 · Rust in WebAssembly](https://phi9t.github.io/monarch_tech_review/#31) | Inject sequence gaps and duplicate deliveries, then verify that real actor calls enter the compiled receiver. |
+| [32 · Tokio](https://phi9t.github.io/monarch_tech_review/#32) | Observe a receiver task on a normal actor call, wake parked tasks, fragment a frame and send work to two peer workers. |
 
 ## Native notebooks
 

@@ -50,7 +50,7 @@ fn parents(rows: i32, cols: i32, policy: i32, fanout: i32) -> Option<Vec<i32>> {
 
 /// Select bounded fanout (0), block partitioning (1) or bisection (2).
 /// Return the rank count or -2 on invalid input, clearing the previous plan.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "C" fn cast_plan(rows: i32, cols: i32, policy: i32, fanout: i32) -> i32 {
     let plan = parents(rows, cols, policy, fanout);
     let status = plan.as_ref().map_or(INVALID, |p| p.len() as i32);
@@ -59,7 +59,7 @@ pub extern "C" fn cast_plan(rows: i32, cols: i32, policy: i32, fanout: i32) -> i
 }
 
 /// Return a row-major parent rank, -1 for the root or -2 outside the plan.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "C" fn cast_parent(rank: i32) -> i32 {
     PARENTS.with(|state| {
         state

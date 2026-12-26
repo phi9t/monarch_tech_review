@@ -1,16 +1,23 @@
 {
   "compiler": "rustc 1.90.0 (1159e78c4 2025-09-14)",
   "inputs": {
+    "Cargo.lock": "d5cd40c375908270e4d10bc1dbfb5ef8098d8caf288eb48f85acaa416b646e63",
+    "Cargo.toml": "9964c1c8a48ab43935f4b6b155bd341bfd0bd81e1c95e32a48710639f12ffaed",
+    "build.rs": "cdd11dc8b89e8d03042215d9cd196d36b4ad1983385f3dc2705fced4890ec74b",
+    "clock.rs": "dcc593557b1dabb892a245bc33b89c6025f1d24946960736c8c0d1fba7fa538c",
+    "compile_core.py": "c7a51d0c6014fb6e3c94c1291e55bc1d9144e05b89a4983d87c2dfb10dbc116b",
+    "duplex.rs": "bc1ab6d7467d91d32cc901c277788c01680bc769f10628bf97a24092576b07c0",
+    "generated_duplex.rs": "18ccd60d219026bd38202f271e789152b40427cffe5f62160849df57b1bc1d46",
     "generated_mesh.rs": "b6a150f6a4aee2d6184bc9d4c9c25c673b183194494fbb18e10f5dad651cc595",
-    "generated_receiver.rs": "77a1e179d24eded3dba78cec0f419e5d17ef1ab6e870e9d5816dfbab71ab2c85",
+    "generated_receiver.rs": "8e4f94369162646d358500d9ed111107aa9610e79efc96302df0f5758dcaef81",
     "generated_routing.rs": "73e06ededcbf26e0f3a89c3d3b739c6de1edd93ed3cbffad51a9941711c1b9ec",
     "generated_sender.rs": "54c36e2c8efd14a34f057de03b9c3caf5bc288266efa5d2bfc77dd556fcf8410",
     "generated_wire.rs": "4a06bb4bc247033f346395f50ffd7b8a6308189a5c8d456d887cc1abb4d1dfef",
-    "lib.rs": "af0a1ccbc2a5d199a3af789c9d65b44c420ea44bcd455e65707a0bb0a1fd7844",
-    "mail.rs": "97fd43c86e28327473124b61abd690f971135436c76604f3b7a7734ee3353aa2",
-    "mesh.rs": "1a523b2245b454fc50d450190eebeb590a26e9f38405fe1c36df8c6ef8d1f34b",
-    "routing.rs": "c4252e160820bf88b8f0d6582d9cbf821b5c0be2a3b251940927fc3407a32038",
+    "lib.rs": "70a724edafe9a1ed7e6b07004da9ea9fce98868ca25571166b5254ef73ca3011",
+    "mail.rs": "30e2d91d558a2a1f0a2bc0d7bd2def13a815c2357d9b344a124bf99b178e9bc2",
+    "mesh.rs": "cd20e686601dcd0ae2a148ecf148e20483eefcf42ff6fb6b11926fa33750c374",
+    "routing.rs": "2b3b95b0005d8d143b34b8bf21003c1bbd84bb8470d047ce7efdda7c18bf5341",
     "wire.rs": "4659b8e08cf4a9c8eba200c607729dcd9ead460752e60f60266efda3f550b248"
   },
-  "wasm": "b58209025c75eb16f58fdad5ef7fee21a20e12af782e1fdd2cb9d4d01552dac5"
+  "wasm": "7ce5dce6c07d299f3aebe6b6c93fe22476780683eb56470204ffeb0e25ad69b3"
 }

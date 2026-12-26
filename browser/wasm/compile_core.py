@@ -1,19 +1,22 @@
-"""Run with python -m wasm.compile_core from browser/. No Cargo resolution."""
+"""Run python -m wasm.compile_core from browser/ to rebuild the Rust library."""
 
+import argparse
 import json
 import os
 import subprocess
+import sys
 import tempfile
 from hashlib import sha256
 from pathlib import Path
 
-from . import extract_mail, extract_mesh, extract_routing, extract_wire
+from . import extract_duplex, extract_mail, extract_mesh, extract_routing, extract_wire
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 UPSTREAM = ROOT / "third_party/monarch"
 OUTPUT = ROOT / "docs/monarch.wasm"
 RECEIPT = HERE / "build.json"
+TARGET = "wasm32-unknown-unknown"
 
 
 def sources():
@@ -22,15 +25,19 @@ def sources():
         "mesh": extract_mesh.generate(UPSTREAM),
         "routing": extract_routing.generate(UPSTREAM),
         "wire": extract_wire.generate(UPSTREAM),
+        "duplex": extract_duplex.generate(UPSTREAM),
     }
 
 
-def inputs(generated):
+def inputs():
     files = {
         f"generated_{k}.rs": sha256(v.encode()).hexdigest()
-        for k, v in generated.items()
+        for k, v in sources().items()
     }
-    for path in sorted((HERE / "src").glob("*.rs")):
+    paths = [
+        HERE / f for f in ("build.rs", "Cargo.toml", "Cargo.lock", "compile_core.py")
+    ]
+    for path in paths + sorted((HERE / "src").glob("*.rs")):
         files[path.name] = sha256(path.read_bytes()).hexdigest()
     return files
 
@@ -40,7 +47,7 @@ def checked_bytes():
     binary = OUTPUT.read_bytes()
     if (
         not binary.startswith(b"\0asm\1\0\0\0")
-        or receipt["inputs"] != inputs(sources())
+        or receipt["inputs"] != inputs()
         or receipt["wasm"] != sha256(binary).hexdigest()
     ):
         raise ValueError(
@@ -50,49 +57,36 @@ def checked_bytes():
 
 
 def build():
-    generated = sources()
     rustc = os.environ.get("RUSTC", "rustc")
     with tempfile.TemporaryDirectory() as temp:
         work = Path(temp)
-        for name, content in generated.items():
-            (work / f"generated_{name}.rs").write_text(content)
-        env = {**os.environ, "OUT_DIR": temp}
-        cmd = [
-            rustc,
-            "--edition=2021",
-            "--crate-name",
-            "monarch_browser",
-            "src/lib.rs",
-            "--remap-path-prefix",
-            f"{work}=generated",
+        env = {
+            **os.environ,
+            "MONARCH_PYTHON": sys.executable,
+            "CARGO_TARGET_DIR": str(work),
+        }
+        cargo_home = Path(env.get("CARGO_HOME", Path.home() / ".cargo")).resolve()
+        flags = [
+            f"--remap-path-prefix={work}=build",
+            f"--remap-path-prefix={HERE}=monarch_browser",
+            f"--remap-path-prefix={cargo_home}=cargo",
         ]
-
-        def run(extra):
-            subprocess.run([*cmd, *extra], env=env, cwd=HERE, check=True)
-
-        run(["--test", "-o", str(work / "test")])
-        subprocess.run([str(work / "test")], check=True)
-        sysroot = os.environ.get("MONARCH_WASM_SYSROOT")
-        args = ["--sysroot", sysroot] if sysroot else []
-        run(
-            [
-                *args,
-                "--crate-type=cdylib",
-                "--target",
-                "wasm32-unknown-unknown",
-                "-Copt-level=s",
-                "-Clto",
-                "-Cpanic=abort",
-                "-Cstrip=symbols",
-                "-Coverflow-checks=yes",
-                "-o",
-                str(work / "monarch.wasm"),
-            ]
+        if sysroot := env.get("MONARCH_WASM_SYSROOT"):
+            flags.append(f"--sysroot={Path(sysroot).resolve()}")
+        subprocess.run(
+            ["cargo", "test", "--lib", "--locked"], env=env, cwd=HERE, check=True
         )
-        binary = (work / "monarch.wasm").read_bytes()
+        env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(flags)
+        subprocess.run(
+            ["cargo", "build", "--release", "--locked", "--target", TARGET],
+            env=env,
+            cwd=HERE,
+            check=True,
+        )
+        binary = (work / TARGET / "release/monarch_browser.wasm").read_bytes()
     report = {
         "compiler": subprocess.check_output([rustc, "--version"], text=True).strip(),
-        "inputs": inputs(generated),
+        "inputs": inputs(),
         "wasm": sha256(binary).hexdigest(),
     }
     OUTPUT.write_bytes(binary)
@@ -101,4 +95,13 @@ def build():
 
 
 if __name__ == "__main__":
-    build()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--emit", type=Path, help="Generate Rust source files for Cargo"
+    )
+    args = parser.parse_args()
+    if args.emit is not None:
+        for name, content in sources().items():
+            (args.emit / f"generated_{name}.rs").write_text(content)
+    else:
+        build()

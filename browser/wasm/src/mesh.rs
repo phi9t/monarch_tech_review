@@ -58,7 +58,7 @@ fn read(f: impl FnOnce(&Slice) -> Option<usize>) -> i32 {
     with_mesh(|m| f(m.slice.as_ref()?))
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "C" fn mesh_reset(offset: i32) -> i32 {
     with_mesh(|m| {
         *m = Mesh::default();
@@ -67,7 +67,7 @@ pub extern "C" fn mesh_reset(offset: i32) -> i32 {
     })
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "C" fn mesh_axis(size: i32, stride: i32, coord: i32) -> i32 {
     with_mesh(|m| {
         if m.slice.is_some() || size < 0 || stride < 0 || coord < 0 {
@@ -80,7 +80,7 @@ pub extern "C" fn mesh_axis(size: i32, stride: i32, coord: i32) -> i32 {
     })
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "C" fn mesh_dense() -> i32 {
     with_mesh(|m| {
         // new_row_major walks backwards and len walks forwards. A zero-sized
@@ -98,7 +98,7 @@ pub extern "C" fn mesh_dense() -> i32 {
     })
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "C" fn mesh_build() -> i32 {
     with_mesh(|m| {
         let slice = Slice::new(m.offset, m.sizes.clone(), m.strides.clone()).ok()?;
@@ -106,27 +106,27 @@ pub extern "C" fn mesh_build() -> i32 {
     })
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "C" fn mesh_len() -> i32 {
     read(|s| Some(s.len()))
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "C" fn mesh_offset() -> i32 {
     read(|s| Some(s.offset()))
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "C" fn mesh_size(axis: i32) -> i32 {
     read(|s| s.sizes().get(axis as usize).copied())
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "C" fn mesh_stride(axis: i32) -> i32 {
     read(|s| s.strides().get(axis as usize).copied())
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "C" fn mesh_get(index: i32) -> i32 {
     read(|s| {
         // The upstream get() divides by each size before checking bounds.
@@ -137,12 +137,12 @@ pub extern "C" fn mesh_get(index: i32) -> i32 {
     })
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "C" fn mesh_index(rank: i32) -> i32 {
     read(|s| s.index(rank.try_into().ok()?).ok())
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "C" fn mesh_location() -> i32 {
     with_mesh(|m| {
         if let Some(extent) = &m.dense {
@@ -158,7 +158,7 @@ pub extern "C" fn mesh_location() -> i32 {
     })
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "C" fn mesh_coordinates(rank: i32) -> i32 {
     with_mesh(|m| {
         m.coords.clear();
@@ -171,7 +171,7 @@ pub extern "C" fn mesh_coordinates(rank: i32) -> i32 {
     })
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "C" fn mesh_coord(axis: i32) -> i32 {
     with_mesh(|m| m.coords.get(axis as usize).copied())
 }
@@ -185,12 +185,12 @@ fn select(f: impl FnOnce(&Slice) -> Option<Slice>) -> i32 {
     })
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "C" fn mesh_at(axis: i32, index: i32) -> i32 {
     select(|s| s.at(axis.try_into().ok()?, index.try_into().ok()?).ok())
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "C" fn mesh_select(axis: i32, begin: i32, end: i32, step: i32) -> i32 {
     select(|s| {
         // The Python caller normalizes indices with slice.indices(size).

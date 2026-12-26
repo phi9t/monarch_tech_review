@@ -102,6 +102,7 @@ TITLES = {
     "29": "Recover a training job",
     "30": "The browser port",
     "31": "Rust in WebAssembly",
+    "32": "Tokio in the browser",
 }
 
 
@@ -140,7 +141,9 @@ def course() -> dict:
             "zorplex_rl/__init__.py": (lib / "__init__.py").read_text(),
             "zorplex_rl/task_specs.py": (lib / "task_specs.py").read_text(),
         },
-        "license": (ROOT / "third_party/monarch/LICENSE").read_text(),
+        "license": (ROOT / "third_party/monarch/LICENSE").read_text()
+        + "\n\n"
+        + (HERE / "wasm/THIRD_PARTY.txt").read_text(),
     }
 
 
@@ -152,7 +155,7 @@ def build() -> None:
     payload = json.dumps(bundle, ensure_ascii=False, separators=(",", ":")).encode()
     packed = base64.b64encode(gzip.compress(payload, compresslevel=9, mtime=0)).decode()
     template = (HERE / "index.html").read_text()
-    for name in ["styles.css", "kernel.py", "worker.js", "app.js"]:
+    for name in ["styles.css", "kernel.py", "peers.js", "worker.js", "app.js"]:
         template = template.replace("{{" + name + "}}", (HERE / name).read_text())
     (DOCS / "index.html").write_text(template.replace("{{course}}", packed))
     for chapter in bundle["chapters"]:
