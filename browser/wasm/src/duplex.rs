@@ -1,9 +1,12 @@
-//! Exercise Hyperactor's asynchronous framing over a bounded, in-memory Tokio pipe.
-//! Synthetic payloads are generated here. No pointers cross the browser ABI.
+//! Hyperactor's asynchronous framing and tagged streams. The packet backend
+//! and the bounded-pipe cancellation exercise share these state machines.
 
 use std::future::Future;
+use std::pin::Pin;
+use std::sync::Arc;
 use tokio::io::duplex;
 use tokio::runtime::Builder;
+use tokio::sync::OwnedMutexGuard;
 use tokio::task::coop::unconstrained;
 
 include!(concat!(env!("OUT_DIR"), "/generated_duplex.rs"));
@@ -108,6 +111,44 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn tagged_streams_resume_after_partial_writes_and_wrong_tag_reads() {
+        crate::mail::drive(async {
+            let (rx, tx) = duplex(1);
+            let mux = Mux::new(rx, tx, LIMIT);
+            let a = mux.stream(1);
+            let b = mux.stream(2);
+            let mut first = a.write(&b"one"[..]);
+            let mut second = b.write(&b"two"[..]);
+
+            // The first writer keeps its lock across cancellations. The
+            // wrong reader can progress but must buffer the completed frame.
+            for byte in 1..=11 {
+                let written = attempt(first.drive()).await;
+                assert_eq!(matches!(written, Poll::Ready(Ok(()))), byte == 11);
+                assert!(attempt(second.drive()).await.is_pending());
+                assert!(attempt(b.next()).await.is_pending());
+            }
+            let Poll::Ready(Ok(Some(body))) = attempt(a.next()).await else {
+                panic!("missing buffered frame");
+            };
+            assert_eq!(body, b"one".as_slice());
+
+            for byte in 1..=11 {
+                let written = attempt(second.drive()).await;
+                assert_eq!(matches!(written, Poll::Ready(Ok(()))), byte == 11);
+                let read = attempt(b.next()).await;
+                if byte < 11 {
+                    assert!(read.is_pending());
+                } else {
+                    assert!(
+                        matches!(read, Poll::Ready(Ok(Some(data))) if data == b"two".as_slice())
+                    );
+                }
+            }
+        });
     }
 
     #[test]

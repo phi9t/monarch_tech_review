@@ -3,8 +3,10 @@
 import ast
 import base64
 import gzip
+import hashlib
 import json
 import re
+import zipfile
 from pathlib import Path
 from textwrap import dedent
 
@@ -103,6 +105,8 @@ TITLES = {
     "30": "The browser port",
     "31": "Rust in WebAssembly",
     "32": "Tokio in the browser",
+    "33": "Process isolation",
+    "34": "Worker failure and recovery",
 }
 
 
@@ -130,6 +134,19 @@ def course() -> dict:
             }
         )
     lib = ROOT / "src" / "zorplex_rl"
+    # Pinned pure-Python sources from cloudpickle 3.1.3, including its BSD license.
+    archive = HERE / "vendor/cloudpickle.zip"
+    if hashlib.sha256(archive.read_bytes()).hexdigest() != (
+        "1654f4f18e416447210a63c5c25a135d65a292156aa5fa519dfa4baf7726dddb"
+    ):
+        raise ValueError("Expected cloudpickle-3.1.3-py3-none-any.whl")
+    with zipfile.ZipFile(archive) as vendor:
+        codec = {
+            k: vendor.read(k).decode() for k in vendor.namelist() if k.endswith(".py")
+        }
+        license_text = vendor.read(
+            "cloudpickle-3.1.3.dist-info/licenses/LICENSE"
+        ).decode()
     entries = catalog.index()
     assert all(e.get("chapter", "01") in TITLES for e in entries)
     return {
@@ -137,13 +154,16 @@ def course() -> dict:
         "catalog": entries,
         "wasm": base64.b64encode(compile_core.checked_bytes()).decode(),
         "files": {
+            **codec,
             "monarch.py": (DOCS / "monarch.py").read_text(),
             "zorplex_rl/__init__.py": (lib / "__init__.py").read_text(),
             "zorplex_rl/task_specs.py": (lib / "task_specs.py").read_text(),
         },
         "license": (ROOT / "third_party/monarch/LICENSE").read_text()
         + "\n\n"
-        + (HERE / "wasm/THIRD_PARTY.txt").read_text(),
+        + (HERE / "wasm/THIRD_PARTY.txt").read_text()
+        + "\n\ncloudpickle 3.1.3\n"
+        + license_text,
     }
 
 
@@ -155,7 +175,14 @@ def build() -> None:
     payload = json.dumps(bundle, ensure_ascii=False, separators=(",", ":")).encode()
     packed = base64.b64encode(gzip.compress(payload, compresslevel=9, mtime=0)).decode()
     template = (HERE / "index.html").read_text()
-    for name in ["styles.css", "kernel.py", "peers.js", "worker.js", "app.js"]:
+    for name in [
+        "styles.css",
+        "kernel.py",
+        "peers.js",
+        "processes.js",
+        "worker.js",
+        "app.js",
+    ]:
         template = template.replace("{{" + name + "}}", (HERE / name).read_text())
     (DOCS / "index.html").write_text(template.replace("{{course}}", packed))
     for chapter in bundle["chapters"]:

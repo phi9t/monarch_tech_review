@@ -4,7 +4,7 @@
 
 Make the Rust receiver hold message 3 until message 2 arrives. Replay a duplicate. Then invoke an ordinary Python actor and check that the compiled admission counter changes.
 
-This worker loads two WebAssembly modules. Pyodide runs CPython. A separate [Rust module](https://github.com/phi9t/monarch_tech_review/blob/main/docs/monarch.wasm) runs selected algorithms extracted from Monarch 0.8.1. The two exchange integers through JavaScript. Object payloads stay in Python. Open **Source tour** for the upstream code and expand **Rust / Wasm** under a cell to see the actual calls. The exported Jupyter version and a native Linux run use the Python reference branch of the low-level exercises.
+This worker loads two WebAssembly modules. Pyodide runs CPython. A separate [Rust module](https://github.com/phi9t/monarch_tech_review/blob/main/docs/monarch.wasm) runs selected algorithms extracted from Monarch 0.8.1. Local mode uses a scalar interface for mailbox tickets. Workers mode also transfers serialized Python payloads through Wasm frame buffers. Open **Source tour** for the upstream code and expand **Rust / Wasm** under a cell to see the actual calls. The exported Jupyter version and a native Linux run use the Python reference branch of the low-level exercises.
 """
 
 # %% Identify the actual backend
@@ -169,7 +169,7 @@ print("Logical index → physical rank", list(enumerate(physical)))
 """
 ## Where the boundary sits
 
-The bridge compiles specific pieces of Hyperactor. It uses local numeric addresses, one handler session per actor, Python-owned tasks and ordinary object copies. The wire and cast experiments in chapters 26 and 15 call Rust explicitly. Local actor traffic never needs a socket. This worker cannot demonstrate cross-process isolation, network retries against real peers, PyO3 integration, or CUDA and RDMA execution.
+The bridge compiles specific pieces of Hyperactor. It uses local numeric addresses, one handler session per actor, Python-owned tasks and ordinary object copies. The wire and cast experiments in chapters 26 and 15 call Rust explicitly. Local actor traffic never needs a socket. Chapter 33 tests isolation across dedicated workers. Native transport retries, PyO3 integration, CUDA and RDMA execution require a compatible host.
 
 The [rebuild instructions](https://github.com/phi9t/monarch_tech_review/tree/main/browser/wasm) describe the exact source ranges, adapters and checks.
 """

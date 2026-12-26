@@ -66,7 +66,7 @@ else:
 """
 ## Distinguish ranks from processes
 
-Native `spawn_procs` can create separate OS processes on a Linux host. Here each rank has its own actor instance, task context and serial mailbox in the same interpreter. Ask the actors themselves for evidence. Try changing `width`.
+Native `spawn_procs` can create separate OS processes on a Linux host. In Local mode the ranks share one interpreter. In Workers mode each process rank has a dedicated interpreter. Pyodide's emulated OS PID does not distinguish workers, so use the controller-assigned worker number. Chapter 33 also tests heap isolation directly. Ask the actors themselves for evidence. Try changing `width`.
 """
 
 
@@ -80,7 +80,9 @@ class Probe(Actor):
     def where(self):
         import os
 
-        return self.slot, os.getpid()
+        import monarch
+
+        return self.slot, getattr(monarch, "worker_id", os.getpid())
 
     @endpoint
     def add(self, payload):
@@ -92,10 +94,10 @@ width = 3
 procs = this_host().spawn_procs({"slot": width})
 probes = procs.spawn("probe", Probe)
 addresses = list((await probes.where.call()).values())
-print("Rank and PID pairs", addresses)
+print("Rank and process pairs", addresses)
 pids = {pid for rank, pid in addresses}
 print("Distinct process IDs", len(pids))
-assert len(pids) == (1 if port else width)
+assert len(pids) == (1 if getattr(monarch, "backend", "") == "local" else width)
 
 # %% [markdown]
 """

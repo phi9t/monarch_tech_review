@@ -19,7 +19,7 @@ const workerCode = [
 const workerURL = location.protocol === 'file:' ?
   'data:text/javascript;charset=utf-8,' + encodeURIComponent(workerCode) :
   URL.createObjectURL(new Blob([workerCode], {type:'text/javascript'}));
-let course, chapter, index, worker, ready, pending, cells, running, version, edits;
+let selectedBackend, course, chapter, index, worker, ready, pending, cells, running, version, edits;
 let events = [], timer, current, runs = 0;
 const memory = new Map();
 
@@ -170,7 +170,7 @@ function render() {
   $('#read').textContent = $('#reference strong').textContent = chapter.tour ? 'Source tour' : 'Native notebook';
   $('#native').textContent = chapter.tour ? 'Lab source ↗' : 'Source ↗';
   $('#reference .hint').textContent = key(chapter)==='30' ?
-    'These excerpts come from the browser port in this repository.' : key(chapter)==='32' ?
+    'These excerpts come from the browser port in this repository.' : key(chapter)>='32' ?
     'Follow the links from the upstream receiver and framer to the browser adapters in this repository.' : chapter.tour ?
     'Read these excerpts from Monarch 0.8.1 alongside the experiment. Follow each link for the surrounding code on GitHub.' :
     'Read the full marimo lesson here. Run the native code on a compatible host, or close this view to experiment in Python in this tab.';
@@ -196,6 +196,8 @@ function render() {
   }
   window.scrollTo(0,0);
   drawer('toggle',false);
+  const preferred = selectedBackend || new URLSearchParams(location.search).get('backend');
+  $('#backend').value = preferred==='local' ? 'local' : 'workers';
   start(index===0 && edits[0]==null);
 }
 
@@ -254,7 +256,7 @@ function start(demo=false, queue=null) {
     }
   };
   if(queue)busy(true);
-  worker.postMessage({type:'boot',files:course.files,wasm:course.wasm});
+  worker.postMessage({type:'boot',files:course.files,wasm:course.wasm,workers:$('#backend').value==='workers'});
 }
 async function execute(list,next=false) {
   if (running) return;
@@ -292,14 +294,14 @@ async function execute(list,next=false) {
       },'inspect');
       c.out.append(inspect);
     }
-    const labels={mesh:'Mesh geometry',mail:'Mailboxes',cast:'Cast tree',wire:'Channel protocol',duplex:'Async stream',tokio:'Tokio'};
+    const labels={mesh:'Mesh geometry',mail:'Mailboxes',cast:'Cast tree',wire:'Channel protocol',duplex:'Async stream',tokio:'Tokio',packet:'Hyperactor frames',port:'Port IDs',health:'Process health'};
     const counts=Object.entries(result.calls).filter(([,v])=>v>0);
     if(counts.length){
       const stats=el('details','wasm-stats');
       const delivered=result.delivered?'  ·  '+result.delivered+' Tokio '+(result.delivered===1?'delivery':'deliveries'):'';
       stats.append(el('summary',null,'Rust / Wasm  ·  '+counts.reduce((a,[,n])=>a+n,0).toLocaleString()+' calls'+delivered));
       for(const [key,n] of counts)stats.append(el('div',null,labels[key]+' · '+n.toLocaleString()));
-      stats.append(el('p',null,'Calls include queries. Tokio deliveries count released handler tickets in this worker, before Python runs the handler. Peer workers have independent counters.'));
+      stats.append(el('p',null,'Calls include queries. Tokio deliveries count released handler tickets across this kernel and its process workers. The isolated integer demo has separate counters.'));
       c.out.append(stats);
     }
     if (result.error) {
@@ -338,7 +340,7 @@ function stopReplay() {
   $('#play').textContent='▶';
 }
 function label(e) {
-  return e.actor+'['+Object.values(e.rank).join(',')+']';
+  return (e.worker?'P'+e.worker+' · ':'')+e.actor+'['+Object.values(e.rank).join(',')+']';
 }
 function trace(data) {
   stopReplay();
@@ -495,6 +497,7 @@ $('#add').onclick=()=>{
   c.input.focus();
 };
 $('#all').onclick=()=>running?start():start(false,{list:cells});
+$('#backend').onchange=()=>{selectedBackend=$('#backend').value;start()};
 $('#restart').onclick=()=>start();
 $('#reset').onclick=()=>{
   if(confirm('Restore the original chapter and discard your edits and outputs?')){

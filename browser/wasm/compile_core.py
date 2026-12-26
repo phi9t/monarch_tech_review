@@ -9,7 +9,15 @@ import tempfile
 from hashlib import sha256
 from pathlib import Path
 
-from . import extract_duplex, extract_mail, extract_mesh, extract_routing, extract_wire
+from . import (
+    extract_duplex,
+    extract_health,
+    extract_identity,
+    extract_mail,
+    extract_mesh,
+    extract_routing,
+    extract_wire,
+)
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -22,6 +30,8 @@ TARGET = "wasm32-unknown-unknown"
 def sources():
     return {
         **extract_mail.generate(UPSTREAM),
+        "health": extract_health.generate(UPSTREAM),
+        "identity": extract_identity.generate(UPSTREAM),
         "mesh": extract_mesh.generate(UPSTREAM),
         "routing": extract_routing.generate(UPSTREAM),
         "wire": extract_wire.generate(UPSTREAM),

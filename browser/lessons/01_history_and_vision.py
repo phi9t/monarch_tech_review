@@ -32,7 +32,7 @@ for reply in replies.values():
 """
 ## From tensors to actors
 
-Monarch began as a way to drive distributed tensor operations from one Python controller. The same machinery can send work to any stateful Python object. A **host** supplies resources, a **process mesh** gives them coordinates, and an **actor mesh** gives each coordinate an object with endpoints. Hyperactor handles messaging in native Monarch. Here an asyncio mailbox in a browser worker delivers each request.
+Monarch began as a way to drive distributed tensor operations from one Python controller. The same machinery can send work to any stateful Python object. A **host** supplies resources, a **process mesh** gives them coordinates, and an **actor mesh** gives each coordinate an object with endpoints. Hyperactor handles messaging in native Monarch. In Workers mode, each process rank has its own Python interpreter. Hyperactor frames carry calls between workers and a Tokio mailbox releases each request to the Python actor.
 
 `call` sends to everyone and yields a `ValueMesh` indexed by coordinates. `call_one` needs exactly one destination. Slice the mesh twice and predict which counters change. Run this cell again to see state persist.
 """
@@ -46,7 +46,7 @@ for turn in range(4):
 """
 ## Inspect the live mesh
 
-Monarch 0.8.1 exposes `actor_class`, `region` and rank-ordered `actor_addrs()`. Use these to check placement before debugging an endpoint. The browser assigns local addresses. Native addresses also identify where actors live across processes.
+Monarch 0.8.1 exposes `actor_class`, `region` and rank-ordered `actor_addrs()`. Use these to check placement before debugging an endpoint. Workers mode assigns a Hyperactor address with a process identity and an actor identity. Compare the printed addresses and the process labels in the inspector.
 """
 # %% Check placement
 print(players.actor_class.__name__, players.region)

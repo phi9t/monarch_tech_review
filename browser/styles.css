@@ -22,6 +22,7 @@ header { height:var(--head); display:flex; align-items:center; padding:0 30px; g
 #status::before { display:inline-block; content:""; width:8px; height:8px; border-radius:50%; background:#c88507 }
 #status.ready::before { background:#0b9974 }
 #status.error::before { background:var(--red) }
+#backend { padding:6px 4px; color:var(--text); background:white; border:1px solid #c4cde1; border-radius:6px; font:inherit; font-size:13px; cursor:pointer }
 #restart { font-size:22px; color:var(--text); line-height:1 }
 .primary { background:var(--blue); color:white; border-radius:7px; padding:9px 16px; font-size:14px; font-weight:600; min-width:137px }
 .primary:hover:enabled { color:white; text-decoration:none; background:#1336bf }
@@ -166,7 +167,7 @@ dialog p,dialog details { margin-top:12px; color:var(--text) }
   .out { padding:12px }
   .out pre { font-size:12px }
 }
-@media (max-width:380px) {
+@media (max-width:460px) {
   #info { display:none }
   .brand svg { display:none }
 }

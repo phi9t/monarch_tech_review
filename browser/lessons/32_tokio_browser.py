@@ -173,7 +173,7 @@ else:
 """
 ## What remains native?
 
-Ordinary Python actors share a single interpreter. Only the explicit peer experiment starts separate workers. The browser supports message ports and an in-memory Tokio stream. A real cluster also needs listeners, process launch, a compatible Python extension and tensor execution. Removing accelerator dependencies alone leaves all four problems.
+The integer experiment creates short-lived peers. Chapter 33 uses persistent process workers for ordinary Python actors, with one copy of this same Rust runtime per interpreter. The browser supports message ports and an in-memory Tokio stream. A real cluster also needs listeners, process launch, a compatible Python extension and tensor execution. Removing accelerator dependencies alone leaves all four problems.
 
 Read the [portability audit](https://github.com/phi9t/monarch_tech_review/blob/main/browser/wasm/PORTABILITY.md) for the compile probes and [Tokio's Wasm notes](https://docs.rs/tokio/1.54.1/tokio/#wasm-support) for feature restrictions.
 """

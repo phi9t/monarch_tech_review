@@ -104,3 +104,72 @@ for (const length of [0,1,17,63,257,4096]) {
 }
 console.log('Pass · zero imports, mailbox isolation, 120 shapes, 360 cast trees, framing, 1,681 ordered pairs and 65,536 ACK traces');
 console.log('Pass · Tokio task wakeup, 1,024 reversed tickets and 544 duplex transfers');
+
+// Each mutating call can grow Wasm memory. Copy results before reserving again.
+function reservePacket(data) {
+  const ptr = core.packet_reserve(data.length);
+  assert.ok(ptr >= 0);
+  new Uint8Array(core.memory.buffer, ptr, data.length).set(data);
+}
+function readPacket(ptr, tag, len) {
+  assert.ok(ptr >= 0);
+  assert.equal(core.packet_tag(), tag);
+  assert.equal(core.packet_len(), len);
+  return new Uint8Array(core.memory.buffer, ptr, len).slice();
+}
+const limit = 8 * 1024 * 1024;
+for (const [tag, len] of [[0, 0], [255, 257], [42, limit]]) {
+  const body = new Uint8Array(len);
+  for (let i=0; i<len; i++) body[i] = i;
+  reservePacket(body);
+  const wire = readPacket(core.packet_encode(tag), tag, len + 8);
+  assert.deepEqual([...wire.slice(0, 8)], [tag, 0, 0, 0, 0, len>>16, len>>8&255, len&255]);
+  reservePacket(wire);
+  assert.deepEqual(readPacket(core.packet_decode(), tag, len), body);
+  assert.equal(core.packet_decode(), -1); // already consumed
+}
+assert.equal(core.packet_reserve(limit + 9), -1);
+reservePacket(new Uint8Array(limit + 1));
+assert.equal(core.packet_encode(0), -1);
+reservePacket([]);
+assert.equal(core.packet_encode(256), -1);
+for (const bad of [
+  [1,0,0], [1,0,0,0,0,0,0,2,7], // truncated header or body
+  [1,0,0,1,0,0,0,0],             // length 2^32 must not wrap to zero
+  [1,0,0,0,0,0,0,0,7], new Uint8Array(16), // trailing byte or second frame
+]) {
+  reservePacket(bad);
+  assert.equal(core.packet_decode(), -1);
+  assert.equal(core.packet_len(), -1);
+  assert.equal(core.packet_tag(), -1);
+}
+
+const portLen = core.port_format(1, 2, 3, 4);
+assert.equal(core.port_matches(1, 2, 3, 4, portLen), 1);
+assert.equal(core.port_matches(1, 2, 4, 4, portLen), 0); // replaced worker
+assert.equal(core.port_matches(1, 2, 3, 4, 129), 0);
+for (const bad of [new TextEncoder().encode('<3>.<2>:4junk'), [0xff]]) {
+  const ptr = core.port_buffer();
+  new Uint8Array(core.memory.buffer, ptr, bad.length).set(bad);
+  assert.equal(core.port_matches(1, 2, 0, 4, bad.length), 0);
+}
+
+for (const terminal of [3, 4, 5, 6]) {
+  core.health_reset();
+  assert.equal(core.health_status(0), 0);
+  assert.equal(core.health_terminating(), 0);
+  assert.equal(core.health_update(0, 1, 1), 1);
+  assert.equal(core.health_update(0, 2, 3), 1);
+  assert.equal(core.health_update(0, 5, 2), 0); // stale failure
+  assert.equal(core.health_status(0), 2);
+  assert.equal(core.health_update(1, 2, 1), 1);
+  assert.equal(core.health_update(0, terminal, 4), 1);
+  assert.equal(core.health_terminating(), 1);
+  assert.equal(core.health_update(0, 2, 5), 0); // late running report
+  assert.equal(core.health_status(0), terminal);
+  assert.equal(core.health_update(1, 4, 2), 1);
+  assert.equal(core.health_terminating(), 2);
+}
+core.health_reset();
+assert.equal(core.health_status(1), 0);
+console.log('Pass · Wasm packet boundaries, PortId parsing, stale addresses and worker health');

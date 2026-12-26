@@ -34,7 +34,12 @@ class Output(io.StringIO):
         return len(s)
 
 
-monarch.set_trace(trace)
+if monarch.worker_id:
+    from js import monarchProcesses
+
+    monarch.set_trace(lambda event: monarchProcesses.event(json.dumps(event)))
+else:
+    monarch.set_trace(trace)
 scope = {"__name__": "__main__", "viz": viz}
 
 

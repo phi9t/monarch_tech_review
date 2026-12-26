@@ -1,12 +1,16 @@
 //! Browser actor runtime on a single-threaded Tokio scheduler.
 #![allow(dead_code)]
 #![deny(unsafe_op_in_unsafe_fn)]
-// NOTE: rustc treats exported symbol names as unsafe attributes. The only ABI
-// is integers by value, with no raw pointers or memory ownership transfers.
+// rustc treats exported symbol names as unsafe attributes. The ABI accepts
+// scalar inputs and returns offsets into instance-owned packet and port buffers.
+// The host copies the bytes before the next modifying call.
 mod clock;
 mod duplex;
+mod health;
+mod identity;
 mod mail;
 mod mesh;
+mod packet;
 mod routing;
 mod wire;
 

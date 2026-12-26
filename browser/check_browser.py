@@ -22,7 +22,16 @@ def check(page: Page, url: str, chapters: list[str]):
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.goto(url)
     ready(page)
-    expect(page.locator(".out").first).to_contain_text("Seat 3")
+    workers = page.locator("#backend").input_value() == "workers"
+    expect(page.locator(".out").first).to_contain_text("Seat 3", timeout=60000)
+    if workers:
+        for label in [
+            "Port IDs",
+            "Hyperactor frames",
+            "Process health",
+            "Channel protocol",
+        ]:
+            expect(page.locator(".wasm-stats").first).to_contain_text(label)
     expect(page.locator(".wasm-stats").first).to_contain_text("Mailboxes")
     expect(page.locator(".wasm-stats").first).to_contain_text("4 Tokio deliveries")
     expect(page.locator(".wasm-stats").first).to_contain_text("Mesh geometry")
@@ -51,6 +60,24 @@ def check(page: Page, url: str, chapters: list[str]):
             expect(
                 page.locator(".wasm-stats").filter(has_text="Channel protocol").first
             ).to_be_visible()
+        if chapter == "33":
+            expected = "['left', 'empty']" if workers else "['left', 'left']"
+            expect(page.locator(".out").nth(1)).to_contain_text(expected)
+            expect(page.locator(".out").nth(2)).to_contain_text(
+                "controller receipt ('received', 'right')"
+            )
+            expect(page.locator(".out").nth(3)).to_contain_text("33423360")
+        if chapter == "34" and workers:
+            expect(page.locator(".out").nth(2)).to_contain_text(
+                "Pending request rejected"
+            )
+            expect(page.locator(".out").nth(2)).to_contain_text(
+                "Sibling still serving 27"
+            )
+            expect(page.locator(".out").nth(3)).to_contain_text(
+                "Stale address rejected"
+            )
+            expect(page.locator(".out").last).to_contain_text("All processes terminal")
         if chapter == "32":
             expect(page.locator(".out").first).to_contain_text(
                 "Tokio receiver deliveries 3"
@@ -72,7 +99,7 @@ def check(page: Page, url: str, chapters: list[str]):
                 "python/monarch/_src/actor/endpoint.py"
             )
             expect(page.locator(".out").nth(2)).to_contain_text(
-                "Distinct process IDs 1"
+                "Distinct process IDs 3" if workers else "Distinct process IDs 1"
             )
         stamps = page.locator(".stamp").all_text_contents()
         assert len(stamps) >= 4 and all(s.startswith("[") for s in stamps), stamps
@@ -106,7 +133,7 @@ def check(page: Page, url: str, chapters: list[str]):
     editor = page.locator("textarea").first
     editor.fill(editor.input_value().replace("width = 4", "width = 2"))
     editor.press("Control+Enter")
-    expect(page.locator("#ticks")).to_have_text("8 / 8")
+    expect(page.locator("#ticks")).to_have_text("8 / 8", timeout=60000)
     expect(page.locator(".out").first).not_to_contain_text("Seat 2")
     page.reload()
     ready(page)
