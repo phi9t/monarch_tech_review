@@ -743,6 +743,30 @@ READINGS = [
         "Evaluate inside an actor",
         "What crosses the return channel when reducing?",
     ),
+    (
+        "36",
+        "browser/monarch_ml.py",
+        8,
+        26,
+        "Send an editable model to a worker",
+        "Why capture the function source before spawning the actors?",
+    ),
+    (
+        "36",
+        "browser/wasm64.js",
+        3,
+        26,
+        "Load the framework in the process",
+        "Which packages come from the Vaso lock? What prevents an accidental controller import?",
+    ),
+    (
+        "36",
+        "browser/ml_kernel.py",
+        9,
+        30,
+        "Keep model state across calls",
+        "Which objects stay in the memory64 heap after a gradient call returns?",
+    ),
 ]
 
 

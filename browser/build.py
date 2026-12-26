@@ -14,6 +14,7 @@ from textwrap import dedent
 import catalog
 import port
 import tours
+import vaso
 from wasm import compile_core
 
 HERE = Path(__file__).resolve().parent
@@ -109,6 +110,7 @@ TITLES = {
     "33": "Process isolation",
     "34": "Worker failure and recovery",
     "35": "NumPy on a mesh",
+    "36": "Distributed training",
 }
 
 
@@ -159,6 +161,8 @@ def course(frontend: str) -> dict:
             **codec,
             "monarch_numpy/rows.py": (ROOT / "src/monarch_numpy/rows.py").read_text(),
             "monarch.py": frontend,
+            "monarch_ml.py": (HERE / "monarch_ml.py").read_text(),
+            "ml_kernel.py": (HERE / "ml_kernel.py").read_text(),
             "zorplex_rl/__init__.py": (lib / "__init__.py").read_text(),
             "zorplex_rl/task_specs.py": (lib / "task_specs.py").read_text(),
         },
@@ -170,7 +174,9 @@ def course(frontend: str) -> dict:
     }
 
 
-def build(*, check: bool = False, destination: Path = DOCS) -> None:
+def build(
+    *, check: bool = False, destination: Path = DOCS, vaso_out: Path | None = None
+) -> None:
     """Generate from source, or compare without overwriting a stale checkout."""
     stale = []
 
@@ -184,6 +190,11 @@ def build(*, check: bool = False, destination: Path = DOCS) -> None:
     frontend = port.build()
     compile(frontend, "monarch.py", "exec")
     bundle = course(frontend)
+    if vaso_out is not None and (check or destination.resolve() == DOCS.resolve()):
+        raise ValueError("Stage local Vaso builds in a separate --destination")
+    if not check:
+        destination.mkdir(parents=True, exist_ok=True)
+    bundle["vaso"] = vaso.manifest(vaso_out, destination)
     payload = json.dumps(bundle, ensure_ascii=False, separators=(",", ":")).encode()
     packed = base64.b64encode(gzip.compress(payload, compresslevel=9, mtime=0)).decode()
     template = (HERE / "index.html").read_text()
@@ -193,6 +204,7 @@ def build(*, check: bool = False, destination: Path = DOCS) -> None:
         "peers.js",
         "processes.js",
         "worker.js",
+        "wasm64.js",
         "app.js",
     ]:
         template = template.replace("{{" + name + "}}", (HERE / name).read_text())
@@ -243,4 +255,8 @@ if __name__ == "__main__":
         action="store_true",
         help="Verify the committed outputs without writing to docs/",
     )
-    build(check=parser.parse_args().check)
+    parser.add_argument("--destination", type=Path, default=DOCS)
+    parser.add_argument(
+        "--vaso-out", type=Path, help="Vaso wasm64/out with all four built archives"
+    )
+    build(**vars(parser.parse_args()))

@@ -147,6 +147,7 @@ function processBackend(config, core) {
             core.health_update(pid, 2, 2);
             break;
           case 'fault': terminate(pid, 5, data.detail); break;
+          case 'loading': postMessage({type:'loading', text:data.text}); break;
           case 'trace': trace(data.json); break;
           case 'stats':
             for (const [name,n] of Object.entries(data.calls)) calls[name] += n;
@@ -179,7 +180,7 @@ function processBackend(config, core) {
       }
       link(pid, port1);
       worker.postMessage({type:'boot', id:pid, workers:true, files:config.files,
-                          module:config.module, port:port2}, [port2]);
+                          module:config.module, vaso:config.vaso, port:port2}, [port2]);
     } catch (err) {
       terminate(pid, 5, String(err));
       throw err;

@@ -4,12 +4,13 @@
 
 Change `width = 4` to `width = 2` in the first cell and press **Shift + Enter**. The mesh inspector will show two actors and eight events. Scrub through the trace to see which messages were enqueued before either actor replied.
 
-The **36 chapters** contain **185 editable Python cells**. **Run chapter** restarts Python and runs the cells in order. **Ctrl/⌘ + Enter** runs one cell without moving. Add a scratch cell to query live objects. **Stop** terminates the worker even during an infinite loop. Edits stay in this browser when local storage is available. The **.ipynb** download includes your edits, the pure Python transport and the Zorplex tasks for a fresh Python 3.11+ Jupyter kernel. The compiled Rust path runs in the browser edition.
+The **37 chapters** contain **194 editable Python cells**. **Run chapter** restarts Python and runs the cells in order. **Ctrl/⌘ + Enter** runs one cell without moving. Add a scratch cell to query live objects. **Stop** terminates the worker even during an infinite loop. Edits stay in this browser when local storage is available. The **.ipynb** download includes your edits, the pure Python transport and the Zorplex tasks for a fresh Python 3.11+ Jupyter kernel. The compiled Rust path runs in the browser edition.
 
 You can also [download index.html](https://github.com/phi9t/monarch_tech_review/raw/refs/heads/main/docs/index.html) and open it in a current browser. The notebook loads the pinned Pyodide 314.0.8 distribution from jsDelivr, so leave network access enabled. Code runs locally in Web Workers. Only run code you trust.
 
 ## Where to start
 
+- To train with PyTorch and JAX, open [36 · Distributed training](https://phi9t.github.io/monarch_tech_review/#36). Compare the two-worker optimizer with a full-batch run after every step.
 - To run real CPU array kernels, open [35 · NumPy on a mesh](https://phi9t.github.io/monarch_tech_review/#35). Place an uneven row split once, compute `np.tanh(x @ weight + bias)`, then compare actor-side sums with dense NumPy.
 - To test process isolation, open [33 · Process isolation](https://phi9t.github.io/monarch_tech_review/#33). Write a module global on one rank, read it from a colocated actor and relay a call and a receipt through two different channels.
 - To lose a worker mid-request, open [34 · Worker failure and recovery](https://phi9t.github.io/monarch_tech_review/#34). Kill it after an uncommitted update, verify the sibling survives and rebuild from a checkpoint.
@@ -47,16 +48,29 @@ finally:
 
 Each plan has one two-dimensional numeric input split across a one-dimensional process mesh. Unary ufuncs, scalar or feature-vector arithmetic and a replicated right-hand matrix preserve the row layout. The binding infers shape and dtype from a zero-row input. Each evaluation replays the plan against the original blocks. `await x.stop()` invalidates related expressions. Implicit conversion and mutation are refused. See [the supported operations](src/monarch_numpy/rows.py). PyTorch and JAX do not ship with this Pyodide runtime. This NumPy adapter does not implement autograd, XLA, or Monarch's PyTorch dispatcher.
 
-### PyTorch and JAX in a browser
+### PyTorch and JAX in Monarch workers
 
-The notebook's tensor backend uses Pyodide and NumPy. The separate
-[Vaso Wasm64 experiment](https://github.com/phi9t/vaso/tree/219a43ece0b01f558bbaf9f146e6d04346dffefa/foundry/native/wasm64)
-runs PyTorch and JAX in Chromium workers using PyJS and Python 3.14.
-It checks real gradients, Inductor compilation and JAX JIT on CPU.
-In that Vaso checkout, run `foundry/build.sh --wasm64 --explain` to preview
-the workflow. The default browser check uses published Emscripten packages.
-Use `browser --built` to qualify local archives after building both families.
-The experiment does not install either framework in this notebook's workers.
+Open [36 · Distributed training](https://phi9t.github.io/monarch_tech_review/#36), choose **Workers** and press **Run chapter** in a current desktop Chromium with WebAssembly memory64. On a cold start, allow a few minutes for downloads from jsDelivr and Prefix. Closing the chapter or pressing Stop terminates the workers. The exported Jupyter notebook and Local mode keep the code readable and skip browser-only execution.
+
+[Each actor](browser/lessons/36_training.py) runs in Pyodide. On the first `Model.open`, [the worker](browser/wasm64.js) loads an additional PyJS 7.1.0 memory64 Python interpreter in that same Web Worker. Write an ordinary self-contained Python factory in a cell. On the controller, `program("torch", factory)` captures its source. Inside an endpoint, `await Model.open(spec, features, targets)` constructs a persistent model. The factory returns named functions such as `gradient` and `update`. Use `await model.call("gradient")` to invoke one and `await model.close()` for cleanup. Pass small finite JSON values between interpreters. Tensors and autodiff state remain in the model's heap. Use a fresh mesh to switch frameworks.
+
+The lab assigns 9 examples to one worker and 8 to the other. PyTorch uses backward and JAX uses JIT with value-and-grad. A reducer actor on rank zero sums local gradients, divides once by 17 and sends the result to both replicas over Monarch. A separate full-batch model checks loss, gradient and parameters after each step. This is synchronous CPU data parallelism within one tab. It uses actor calls for the reduction and requires no training server, GPU, NCCL or native process group.
+
+#### Choose the framework archives
+
+Pages uses [19 SHA-256 pins](browser/vaso.json) from the [Vaso Wasm64 lock](https://github.com/phi9t/vaso/tree/219a43ece0b01f558bbaf9f146e6d04346dffefa/foundry/native/wasm64). These are published Emscripten packages, including PyTorch 2.15.0a0 and JAX 0.11.2.dev20260824. The JS bootstrap and base Python come from the PyJS npm distribution. Each training cell reports the imported version, worker IDs, lock revision and archive origin.
+
+For local builds, follow the linked Vaso instructions to build both families and run `foundry/build.sh --wasm64 browser --built --rootfs "$rootfs"`. Keep the build receipts. From this repository, with `VASO` pointing to that checkout and `VASO_ESTATE_ROOT` to its build estate, run
+
+```bash
+python3 browser/vaso.py --lock "$VASO/foundry/native/wasm64/pixi.lock"
+out="$VASO_ESTATE_ROOT/vaso/wasm64/out"
+uv run --script browser/verify.py --install-browser --chapters 36 --vaso-out "$out"
+python3 browser/build.py --vaso-out "$out" --destination build/wasm64
+python3 -m http.server 8000 --bind 127.0.0.1 --directory build/wasm64
+```
+
+Open [the local lab](http://127.0.0.1:8000/#36). The builder stages exactly one archive each for libtorch, pytorch, jaxlib and jax, hashes the staged files and leaves the remaining dependencies pinned. A missing or ambiguous archive fails the build. The **local** label identifies file origin. Only the build receipts establish how those files were produced. The committed Pages bundle stays on the published pins.
 
 ### Choose a process backend
 
@@ -109,6 +123,7 @@ The published `torchmonarch` wheels use native bindings. The port implements the
 | [33 · Workers](https://phi9t.github.io/monarch_tech_review/#33) | Probe interpreter isolation, send a mesh and a reply port to a peer, and check a binary payload. |
 | [34 · Failure](https://phi9t.github.io/monarch_tech_review/#34) | Terminate a worker with a pending call, verify a sibling and reject the stale address after recovery. |
 | [35 · NumPy](https://phi9t.github.io/monarch_tech_review/#35) | Run a sharded affine layer with real NumPy ufuncs and compare partial reductions to dense execution. |
+| [36 · Distributed training](https://phi9t.github.io/monarch_tech_review/#36) | Train on two uneven shards with PyTorch autograd and JAX JIT, and compare all 24 SGD updates. |
 
 ## Native notebooks
 
@@ -186,14 +201,14 @@ On Zephyr infra:
 
 ## Build and test
 
-From a checkout with Git, uv, Node, Chromium system dependencies and outbound access to jsDelivr, verify the published artifacts and run every browser chapter with one command. This uses a separate Python 3.12 environment and leaves the project's Torch stack alone.
+From a checkout with Git, uv, Node, Chromium system dependencies and outbound access to jsDelivr and Prefix, verify the published artifacts and run every browser chapter with one command. This uses a separate Python 3.12 environment and leaves the project's Torch stack alone.
 
 ```bash
 git submodule update --init third_party/monarch
 uv run --script browser/verify.py --install-browser
 ```
 
-Omit `--install-browser` after the first run. To focus on tensors and transport, add `--chapters 04 33 34 35`. The [verifier](browser/verify.py) first checks the committed Python, frontend, embedded payload, redirects, and Rust receipt against their sources. It then runs Ruff, Python tests, Node Wasm tests, and Chromium against a loopback server. It exercises suspended calls, worker shutdown, Local mode and the downloaded NumPy notebook even on a focused run. The verifier does not rebuild stale files. `python3 browser/build.py --check` runs just the source and artifact checks.
+Omit `--install-browser` after the first run. To focus on tensors and transport, add `--chapters 04 33 34 35 36`. The [verifier](browser/verify.py) first checks the committed Python, frontend, embedded payload, redirects, and Rust receipt against their sources. It then runs Ruff, Python tests, Node Wasm tests, and Chromium against a loopback server. It exercises suspended calls, worker shutdown, Local mode and the downloaded NumPy notebook even on a focused run. The verifier does not rebuild stale files. `python3 browser/build.py --check` runs just the source and artifact checks.
 
 Regenerate the Pages bundle after changing the lessons, upstream pin, Zorplex tasks or UI. The HTML build reads the submodule and the checked-in WebAssembly module and requires only Python 3.11+. After a Rust change or pin update, [rebuild the module](browser/wasm/README.md) first. Every native notebook has a matching file under [browser/lessons](browser/lessons/). Keep the advanced chapter names in [build.py](browser/build.py), line ranges in [tours.py](browser/tours.py) and the source index in [catalog.py](browser/catalog.py) in sync with the pin. Run `python -m pytest browser/test_catalog.py` after updating. Each `# %%` block is a separate cell. A chapter shares one Python namespace.
 
@@ -204,7 +219,7 @@ python3 browser/test_runtime.py
 uv run --no-project --with numpy==2.4.6 python browser/test_runtime.py --lessons
 uv run python browser/test_runtime.py --native
 uv run python browser/test_runtime.py --native --lessons
-uv run --script browser/verify.py --chapters 04 33 34 35
+uv run --script browser/verify.py --chapters 04 33 34 35 36
 ```
 
 The same nine labs also passed against the 26 December 2026 nightly. Check compatibility in a separate environment without changing the stable pin.

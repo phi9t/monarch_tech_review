@@ -1,4 +1,4 @@
-// The worker owns one interpreter and one chapter. Termination also stops a stuck cell.
+// Each chapter owns its workers. Termination also stops a stuck cell.
 let py, run, runtime;
 const calls = {mesh:0, mail:0, cast:0, wire:0, duplex:0, tokio:0, packet:0, port:0, health:0};
 async function boot(config) {
@@ -32,7 +32,8 @@ async function boot(config) {
     if(delivered!==value)throw Error('The timer task was already closed');
     return delivered;
   };
-  self.monarchProcesses = processBackend({files, module, workers:config.workers, id:config.id, port:config.port}, exports);
+  self.monarchML = trainingBackend(config);
+  self.monarchProcesses = processBackend({files, module, vaso:config.vaso, workers:config.workers, id:config.id, port:config.port}, exports);
   if (config.workers && !config.id) {
     for (const name of ['mail_admissions','mail_completions','tokio_receives']) {
       const local = exports[name];

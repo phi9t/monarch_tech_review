@@ -21,6 +21,7 @@ from contextlib import contextmanager
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from threading import Thread
 
 import build
@@ -36,8 +37,8 @@ def run(*command: str) -> None:
 
 
 @contextmanager
-def site() -> Iterator[str]:
-    handler = partial(SimpleHTTPRequestHandler, directory=str(ROOT / "docs"))
+def site(directory: Path = ROOT / "docs") -> Iterator[str]:
+    handler = partial(SimpleHTTPRequestHandler, directory=str(directory))
     with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
@@ -93,7 +94,14 @@ def main() -> None:
         choices=check_browser.CHAPTERS,
         default=check_browser.CHAPTERS,
     )
+    parser.add_argument(
+        "--vaso-out",
+        type=Path,
+        help="Stage all four local Wasm64 archives and test chapter 36 with them",
+    )
     args = parser.parse_args()
+    if args.vaso_out and "36" not in args.chapters:
+        parser.error("--vaso-out requires chapter 36")
     build.build(check=True)
     for options in [("check",), ("format", "--check")]:
         run(sys.executable, "-m", "ruff", *options, "browser", "src/monarch_numpy")
@@ -101,13 +109,26 @@ def main() -> None:
     run(os.environ.get("NODE", "node"), "browser/wasm/check.mjs")
     if args.install_browser:
         run(sys.executable, "-m", "playwright", "install", "--only-shell", "chromium")
-    with site() as url, sync_playwright() as play, play.chromium.launch() as browser:
+    with TemporaryDirectory() as tmp:
+        directory = ROOT / "docs"
+        if args.vaso_out:
+            directory = Path(tmp)
+            build.build(destination=directory, vaso_out=args.vaso_out)
+        exercise(directory, args.chapters, "local" if args.vaso_out else "published")
+
+
+def exercise(directory: Path, chapters: list[str], source: str) -> None:
+    with (
+        site(directory) as url,
+        sync_playwright() as play,
+        play.chromium.launch() as browser,
+    ):
         with browser.new_page() as page:
             check_processes.check(page, url)
         with browser.new_page() as page:
             export = local_export(page, url)
         with browser.new_page(viewport={"width": 1400, "height": 920}) as page:
-            check_browser.check(page, url, args.chapters)
+            check_browser.check(page, url, chapters, source)
     asyncio.run(replay(export))
 
 

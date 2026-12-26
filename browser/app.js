@@ -241,6 +241,7 @@ function start(demo=false, queue=null) {
   worker.onerror = e => fail(e.message || 'Worker could not start');
   worker.onmessage = ({data})=>{
     if(session!==worker)return;
+    if (data.type==='loading' && pending) return status(data.text);
     if (data.type==='fatal') return fail(data.message);
     if (data.type==='ready'){
       ready=true;
@@ -256,7 +257,8 @@ function start(demo=false, queue=null) {
     }
   };
   if(queue)busy(true);
-  worker.postMessage({type:'boot',files:course.files,wasm:course.wasm,workers:$('#backend').value==='workers'});
+  worker.postMessage({type:'boot',files:course.files,
+    vaso:{...course.vaso,base:new URL('.', location.href).href},wasm:course.wasm,workers:$('#backend').value==='workers'});
 }
 async function execute(list,next=false) {
   if (running) return;

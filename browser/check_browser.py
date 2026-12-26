@@ -12,12 +12,12 @@ CHAPTERS = [
 ]
 
 
-def ready(page: Page):
-    page.wait_for_selector("#status.ready, #status.error", timeout=60000)
+def ready(page: Page, timeout: int = 60000):
+    page.wait_for_selector("#status.ready, #status.error", timeout=timeout)
     assert page.locator("#status.ready").count(), page.locator("#notice").text_content()
 
 
-def check(page: Page, url: str, chapters: list[str]):
+def check(page: Page, url: str, chapters: list[str], source: str = "published"):
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.goto(url)
@@ -44,7 +44,7 @@ def check(page: Page, url: str, chapters: list[str]):
             page.locator(f'nav a[href="#{chapter}"]').click()
             expect(page.locator("#chapter")).to_have_text(f"Chapter {chapter}")
         page.locator("#all").click()
-        ready(page)
+        ready(page, timeout=600000 if chapter == "36" else 60000)
         assert not page.locator(".failed").count(), page.locator(
             ".failed .error"
         ).first.inner_text()
@@ -60,6 +60,25 @@ def check(page: Page, url: str, chapters: list[str]):
             expect(
                 page.locator(".wasm-stats").filter(has_text="Channel protocol").first
             ).to_be_visible()
+        if chapter == "36":
+            if workers:
+                for i, framework in [(6, "torch"), (7, "jax")]:
+                    output = page.locator(".out").nth(i)
+                    for marker in [
+                        framework,
+                        source,
+                        "24 updates",
+                        "Max full-batch error",
+                        "Hyperactor frames",
+                        "Tokio deliveries",
+                    ]:
+                        expect(output).to_contain_text(marker)
+                    print(output.locator("pre").first.inner_text(), flush=True)
+                expect(page.locator(".out").last).to_contain_text(
+                    "PyTorch and JAX agree across 24 updates"
+                )
+            else:
+                expect(page.locator(".out").first).to_contain_text("Select Workers")
         if chapter == "35":
             expect(page.locator(".out").nth(1)).to_contain_text("NumPy 2.4.6")
             expect(page.locator(".out").nth(1)).to_contain_text("Rows per rank [4, 3]")

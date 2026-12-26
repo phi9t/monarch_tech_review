@@ -1,0 +1,85 @@
+{
+  "commit": "219a43ece0b01f558bbaf9f146e6d04346dffefa",
+  "common": [
+    {
+      "url": "https://repo.prefix.dev/emscripten-forge/6x/emscripten-wasm64/numpy-2.5.5-py314h52ed802_1.conda",
+      "sha256": "5e4ae33f724ebd1d814f4db298c7ebdc9ec8576452645c12487ad448f7291ebc"
+    },
+    {
+      "url": "https://repo.prefix.dev/emscripten-forge/6x/emscripten-wasm64/openblas-0.3.34-h13c7b7f_1.conda",
+      "sha256": "0499277f1444266bdb4143382524bcb859894c6e575a491ab00814a293d143c2"
+    }
+  ],
+  "torch": [
+    {
+      "url": "https://repo.prefix.dev/emscripten-forge/6x/emscripten-wasm64/pytorch-2.15.0a0-np25py314h86f9424_1.tar.bz2",
+      "sha256": "038837c1b0a1a357b96dc52d1bc629af7aaf0eced00d4bc1c551346921d26dfa"
+    },
+    {
+      "url": "https://repo.prefix.dev/emscripten-forge/6x/emscripten-wasm64/libtorch-2.15.0a0-np25py314he8b88ef_1.tar.bz2",
+      "sha256": "9f073bea9f7dcab5b83cad0928995934ab345fc2e2b029d7ec90f3ffce29f529"
+    },
+    {
+      "url": "https://repo.prefix.dev/conda-forge/noarch/filelock-4.7.0-pyh5ded981_0.conda",
+      "sha256": "6b08d417306f0fccd766702cc6eb6e4ca9a28b44e113dbe03f491c392eb0086e"
+    },
+    {
+      "url": "https://repo.prefix.dev/conda-forge/noarch/fsspec-2026.9.0-pyhd8ed1ab_0.conda",
+      "sha256": "7d17272012e7479ba58f8a72b522d3e88e6837a04a111a278ff417aa82364255"
+    },
+    {
+      "url": "https://repo.prefix.dev/conda-forge/noarch/jinja2-3.1.6-pyhcf101f3_1.conda",
+      "sha256": "fc9ca7348a4f25fed2079f2153ecdcf5f9cf2a0bc36c4172420ca09e1849df7b"
+    },
+    {
+      "url": "https://repo.prefix.dev/emscripten-forge/6x/emscripten-wasm64/markupsafe-3.0.4-py314h3597095_0.tar.bz2",
+      "sha256": "00a5221ce02c95cc4a34cbe1096b3d5a5ea2a62fc81689c6379162df7dad230f"
+    },
+    {
+      "url": "https://repo.prefix.dev/conda-forge/noarch/mpmath-1.4.1-pyhd8ed1ab_0.conda",
+      "sha256": "5bbf2f8179ec43d34d67ca8e4989d216c1bdb4b749fe6cb40e86ebf88c1b5300"
+    },
+    {
+      "url": "https://repo.prefix.dev/conda-forge/noarch/networkx-3.7-pyhc364b38_0.conda",
+      "sha256": "9458e13767779d5db48c035ba27a1af843fde5187d34c17b60076e18835e8637"
+    },
+    {
+      "url": "https://repo.prefix.dev/conda-forge/noarch/setuptools-84.2.1-pyhe730653_0.conda",
+      "sha256": "17add609d1a31c874e39a03935072be59bcafb06d42383eceabea746d12e6025"
+    },
+    {
+      "url": "https://repo.prefix.dev/emscripten-forge/6x/emscripten-wasm64/sympy-1.14.0-py314h72fe4c1_0.tar.bz2",
+      "sha256": "c71a0e9762f184db323948c7fcf4289873a54619387fb333a72ae951da3111f9"
+    },
+    {
+      "url": "https://repo.prefix.dev/conda-forge/noarch/typing_extensions-4.16.0-pyhcf101f3_0.conda",
+      "sha256": "2d888f90af0686044882c74193ec80a90ec1943145d94a7b1b048958acda1848"
+    },
+    {
+      "url": "https://repo.prefix.dev/conda-forge/noarch/packaging-26.4-pyhc364b38_0.conda",
+      "sha256": "168392f26ecbcf0156efa425ac730d19466ccffad55b15cb90b7f19683b18a31"
+    }
+  ],
+  "jax": [
+    {
+      "url": "https://repo.prefix.dev/emscripten-forge/6x/noarch/jax-0.11.2.dev20260824-pyh45a7026_1.tar.bz2",
+      "sha256": "49de2257d699c20c9c152c3d528bdb6535fdf649b05fb86e67f42dd776e61daf"
+    },
+    {
+      "url": "https://repo.prefix.dev/emscripten-forge/6x/emscripten-wasm64/jaxlib-0.11.2.dev20260824-py314h01ef9f2_1.tar.bz2",
+      "sha256": "990862831d05963dcb453120affa5b547329bf27444f95aac7ab6a8c376acd76"
+    },
+    {
+      "url": "https://repo.prefix.dev/emscripten-forge/6x/emscripten-wasm64/ml_dtypes-0.7.0-py314h2b1cb3e_0.tar.bz2",
+      "sha256": "6b6789c6725e3b35bf1b96bfd5ff7aefd847c96927a23f376259b7b189fb1d43"
+    },
+    {
+      "url": "https://repo.prefix.dev/emscripten-forge/6x/emscripten-wasm64/scipy-1.18.1-np25py314h3b09859_1.conda",
+      "sha256": "ff9779be3d7a16238c12b7e6c0f4ea451a569c0b16a2585fe16832d191b3efa9"
+    },
+    {
+      "url": "https://repo.prefix.dev/conda-forge/noarch/opt_einsum-3.4.0-pyhd8ed1ab_1.conda",
+      "sha256": "af71aabb2bfa4b2c89b7b06403e5cec23b418452cae9f9772bd7ac3f9ea1ff44"
+    }
+  ]
+}
