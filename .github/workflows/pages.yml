@@ -1,24 +1,65 @@
-name: Publish marimo notebooks
+name: Verify and publish the browser notebook
 
 on:
   push:
     branches: ["main"]
     paths:
+      - "browser/**"
       - "docs/**"
+      - "notebooks/**"
+      - "src/monarch_numpy/**"
+      - "src/zorplex_rl/**"
+      - "third_party/monarch"
+      - ".github/workflows/pages.yml"
+  pull_request:
+    paths:
+      - "browser/**"
+      - "docs/**"
+      - "notebooks/**"
+      - "src/monarch_numpy/**"
+      - "src/zorplex_rl/**"
+      - "third_party/monarch"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
-  group: "pages"
+  group: pages-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Check the committed notebook, worker processes and downloadable export
+        run: |
+          python -m pip install uv==0.9.27
+          uv run --script browser/verify.py --install-browser --chapters 04 33 34 35
+      - name: Exercise Hyperactor and Tokio source tests
+        run: |
+          rustup toolchain install 1.90.0 --profile minimal
+          (cd browser/wasm && cargo +1.90.0 test --lib --locked)
+
   deploy:
+    needs: verify
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
