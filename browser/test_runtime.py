@@ -24,6 +24,10 @@ def test_browser_actor_runtime():
     subprocess.run([sys.executable, __file__], check=True, timeout=30)
 
 
+def test_browser_lessons():
+    subprocess.run([sys.executable, __file__, "--lessons"], check=True, timeout=90)
+
+
 async def check(native, lessons=False, native_version="0.8.1"):
     if lessons:
         src = str(ROOT / "src")

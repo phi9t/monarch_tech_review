@@ -28,6 +28,7 @@ header { height:var(--head); display:flex; align-items:center; padding:0 30px; g
 .layout { display:grid; grid-template-columns:254px minmax(0,1fr) minmax(292px,23%); max-width:1660px; margin:auto }
 aside { position:sticky; top:var(--head); height:calc(100dvh - var(--head)); overflow-y:auto; scrollbar-width:thin }
 #outline { background:#f7f9fc; padding:19px 12px; border-right:1px solid var(--line); display:flex; flex-direction:column }
+nav { flex:1; min-height:100px; overflow:auto; scrollbar-width:thin; position:relative; overscroll-behavior:contain }
 nav h3 { font-size:13px; font-weight:650; margin:17px 10px 10px; line-height:1.4 }
 nav h3:nth-of-type(2) { margin-top:30px }
 nav a { display:flex; align-items:center; padding:10px; gap:10px; line-height:1.25; border-radius:6px;
@@ -176,3 +177,36 @@ dialog p,dialog details { margin-top:12px; color:var(--text) }
 #reading h1 { font-size:32px }
 #reading h2 { font-size:22px; margin-top:22px }
 #reading p { font-size:15px }
+#find { display:flex; flex-shrink:0; align-items:center; gap:7px; font-size:13px; border:1px solid var(--line);
+  border-radius:7px; padding:8px 9px; background:white; color:var(--text) }
+#find kbd { font-size:10px; margin-left:auto }
+#find:hover { text-decoration:none; border-color:#a7b7f3 }
+#progress { margin:10px 10px 4px; font-size:12px; color:var(--muted) }
+nav h3:nth-of-type(n+2) { margin-top:24px }
+nav a { scroll-margin-block:10px }
+#search { width:min(740px,94vw); max-width:94vw; height:min(780px,90dvh); max-height:90dvh;
+  padding:0 24px 10px; overflow:hidden }
+#search[open] { display:flex; flex-direction:column }
+#search .refhead { border:none; font-size:18px; position:static }
+.query { display:flex; gap:10px }
+.query input,.query select { min-width:0; font:inherit; border:1px solid #bbc7dd; color:var(--ink);
+   border-radius:6px; background:white; padding:9px 10px }
+.query input { flex:1 }
+#matches { padding:12px 0 9px; font-size:13px; color:var(--muted); border-bottom:1px solid var(--line) }
+#results { min-height:0; overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; padding:0 10px 10px 0 }
+.hit { padding:15px 0; border-bottom:1px solid var(--line); overflow-wrap:anywhere }
+.type { display:flex; align-items:center; gap:9px; font-size:12px; margin-bottom:3px; color:var(--muted) }
+.type a { margin-left:auto }
+.port { color:var(--green); background:#e6f8ee; padding:0 6px; border-radius:4px }
+.hit > a { font-size:16px; font-weight:630 }
+.hit > code { display:block; font:13px/1.6 var(--mono); margin-top:5px }
+.hit p { font-size:14px; line-height:1.5; margin-top:4px }
+.more { padding:15px }
+@media (max-width:1250px) { #find kbd { display:none } }
+@media (max-width:580px) {
+  #search,#reference { padding-inline:15px }
+  #search .hint,.hit p { font-size:13px }
+  .query input { font-size:16px }
+  .query select { padding:6px; max-width:105px; font-size:13px }
+  #reference .refhead { gap:8px; font-size:14px }
+}

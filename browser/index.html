@@ -28,6 +28,8 @@
 </header>
 <div class="layout">
   <aside id="outline">
+    <button id="find" aria-label="Search lessons and API"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="8" cy="8" r="6"/><path d="M12 12L18 18"/></svg> Search lessons &amp; API <kbd>⌘ K</kbd></button>
+    <div id="progress"></div>
     <nav aria-label="Chapters"></nav>
     <section class="navfoot">
       <a href="https://github.com/phi9t/monarch_tech_review" target="_blank" rel="noopener">GitHub repository ↗</a>
@@ -71,12 +73,27 @@
   <p class="hint">Read the full marimo lesson here. Run the native code on a compatible host, or close this view to experiment in Python in this tab.</p>
   <div id="reading"></div>
 </dialog>
+<dialog id="search" aria-labelledby="find-title">
+  <div class="refhead">
+    <strong id="find-title">Lessons &amp; API</strong>
+    <span class="spacer"></span><span class="hint">Monarch 0.8.1</span>
+    <button class="close" aria-label="Close search">×</button>
+  </div>
+  <div class="query">
+    <input type="search" id="query" aria-label="Search lessons and API" placeholder="Try ActorMesh, heartbeat, or GRPO" autocapitalize="off" autocomplete="off" spellcheck="false">
+    <select id="kind" aria-label="Filter results"></select>
+  </div>
+  <p class="hint">Search chapters, Python exports, selected members, configuration, guides and examples. “Port” marks names exposed by the browser's actor subset. Source links open the pinned revision.</p>
+  <div id="matches" role="status"></div>
+  <div id="results"></div>
+</dialog>
 <dialog id="about">
   <button class="close" aria-label="Close">×</button>
   <h2>Inside this notebook</h2>
   <p>Python runs in a dedicated Web Worker using Pyodide. The first launch downloads WebAssembly from jsDelivr. There is no notebook server. Run only code you trust.</p>
   <p>The browser port uses Python code from Monarch 0.8.1 with a local asyncio transport. Actors share one interpreter. The inspector replays events in order, without implying network latency.</p>
-  <p>For OS processes, Rust Hyperactor, CUDA, NCCL, TorchFT and RDMA, open the native marimo source linked in each chapter. The browser exercises use smaller computations and explicitly model hardware protocols.</p>
+  <p>Use Native notebook in chapters 01–08 to read the marimo editions. Source tour in chapters 09–29 pairs each experiment with the native Python and Rust code. Chapter 30 walks through the browser port itself. The browser models OS processes, Hyperactor, CUDA, NCCL, TorchFT and RDMA using smaller local computations.</p>
+  <p>Press <kbd>Ctrl</kbd> or <kbd>⌘</kbd> + <kbd>K</kbd> to search lessons and the source index. Exports come from nonempty Python module export lists. Members include methods and properties on selected classes. These entries describe the pinned release, including native-only and experimental features.</p>
   <p><kbd>Ctrl</kbd> or <kbd>⌘</kbd> + <kbd>Enter</kbd> runs a cell. <kbd>Shift</kbd> + <kbd>Enter</kbd> also advances. Run cells in order. Running a chapter or switching chapters starts fresh. Edits stay in this browser when storage is available.</p>
   <p><a href="https://github.com/meta-pytorch/monarch/releases/tag/v0.8.1" target="_blank" rel="noopener">Release notes ↗</a></p>
   <details><summary>Monarch license</summary><pre id="license"></pre></details>

@@ -7,8 +7,7 @@ const el = (tag, cls, text) => {
   return node;
 };
 const escapeHTML = s => String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
-const names = ['Actors and messages', 'Interactive jobs', 'Failures and recovery', 'Distributed tensors',
-               'Rollout scheduling', 'Worker pools', 'Weight sync', 'RDMA deep dive', 'Train a policy'];
+
 const key = chapter => chapter.name.split('_')[0];
 const storage = 'monarch-081-';
 const scratch = 'Scratch cell';
@@ -145,12 +144,14 @@ function newCell(title, source, extra=false) {
 }
 function nav() {
   const node = $('nav');
+  const done = course.chapters.filter(ch=>read(ch.name+'-done')).length;
+  $('#progress').textContent=done+' of '+course.chapters.length+' chapters run';
   node.replaceChildren();
   course.chapters.forEach((ch,i)=>{
-    if(i===0 || i===4) node.append(el('h3',null,i?'Async reinforcement learning':'Monarch fundamentals'));
+    if(ch.group) node.append(el('h3',null,ch.group));
     const a=el('a');
     a.href='#'+key(ch);
-    a.append(el('span',null,key(ch)),el('span',null,names[i]));
+    a.append(el('span',null,key(ch)),el('span',null,ch.title));
     if(i===index)a.setAttribute('aria-current','page');
     if(read(ch.name+'-done'))a.append(el('span','done','✓'));
     a.onclick = () => drawer('menu',false);
@@ -165,10 +166,18 @@ function render() {
   cells = [];
   edits = read(chapter.name) || [];
   $('#chapter').textContent = 'Chapter '+key(chapter);
-  document.title = names[index]+' · Monarch';
-  $('#native').href = 'https://github.com/phi9t/monarch_tech_review/blob/main/notebooks/'+chapter.name+'.py';
+  document.title = chapter.title+' · Monarch';
+  $('#read').textContent = $('#reference strong').textContent = chapter.tour ? 'Source tour' : 'Native notebook';
+  $('#native').textContent = chapter.tour ? 'Lab source ↗' : 'Source ↗';
+  $('#reference .hint').textContent = key(chapter)==='30' ?
+    'These excerpts come from the browser port in this repository. The upstream Python and Rust readings are in chapters 09–29.' : chapter.tour ?
+    'Read these excerpts from Monarch 0.8.1 alongside the experiment. Follow each link for the surrounding code on GitHub.' :
+    'Read the full marimo lesson here. Run the native code on a compatible host, or close this view to experiment in Python in this tab.';
+  const dir=chapter.tour?'browser/lessons/':'notebooks/';
+  $('#native').href = 'https://github.com/phi9t/monarch_tech_review/blob/main/'+dir+chapter.name+'.py';
   notice('');
   nav();
+  revealChapter();
   $('article').replaceChildren();
   for (const c of chapter.cells) {
     if (c.markdown) $('article').append(markdown(c.source));
@@ -178,9 +187,9 @@ function render() {
   $('footer').replaceChildren();
   for (const i of [index-1,index+1]) {
     const link = el('a');
-    if (names[i]) {
+    if (course.chapters[i]) {
       link.href='#'+key(course.chapters[i]);
-      link.textContent=i<index?'‹ '+names[i]:names[i]+' ›';
+      link.textContent=i<index?'‹ '+course.chapters[i].title:course.chapters[i].title+' ›';
     }
     $('footer').append(link);
   }
@@ -419,6 +428,14 @@ function download(){
   a.click();
   setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 }
+function revealChapter(){
+  const pane = $('nav');
+  const selected = $('nav a[aria-current]');
+  if(!selected || !pane.clientHeight)return;
+  if(selected.offsetTop<pane.scrollTop || selected.offsetTop+selected.offsetHeight>pane.scrollTop+pane.clientHeight){
+    pane.scrollTop=Math.max(0,selected.offsetTop-100);
+  }
+}
 function drawer(name,open){
   document.body.classList.toggle(name+'-open',open);
   $('#'+name).setAttribute('aria-expanded',String(open));
@@ -427,6 +444,7 @@ for(const name of ['menu','toggle'])$('#'+name).onclick=()=>{
   const open=!document.body.classList.contains(name+'-open');
   drawer('menu',false);drawer('toggle',false);
   drawer(name,open);
+  if(name==='menu' && open)revealChapter();
 };
 document.addEventListener('keydown',e=>{
   if(e.key==='Escape'){drawer('menu',false);drawer('toggle',false)}
@@ -444,7 +462,7 @@ $('#read').onclick=()=>{
     reading.append(pre);
   }
   for(const item of chapter.native){
-    if(!item.markdown) {codeBlock(item.source);continue}
+    if(!item.markdown) {codeBlock(item.source,!item.lang || item.lang==='py');continue}
     const chunks=item.source.split(/^```(.*)$/m);
     for(let i=0;i<chunks.length;i+=4){
       for(const paragraph of chunks[i].trim().split(/\n\s*\n/)){
@@ -474,12 +492,112 @@ $('#reset').onclick=()=>{
     render();
   }
 };
+// Search the original lessons, native excerpts and pinned API even while Python is starting.
+let reference = [];
+const size = 35;
+function initSearch(){
+  const labs = course.chapters.map(ch => ({
+    kind:'Lesson', name:key(ch)+' · '+ch.title, chapter:key(ch),
+    summary:ch.cells[0].source.split(/\n\s*\n/)[1] || '',
+    content:[...ch.cells,...ch.native].map(c=>c.source).join('\n')
+  }));
+  reference = [...labs,...course.catalog].map(row=>({
+    ...row, text:[row.name,row.summary,row.content,row.signature].join(' ').toLowerCase()
+  }));
+  const filter = $('#kind');
+  for (const [kind,title] of Object.entries({
+    All:'All results',Lesson:'Lessons',Export:'Exports',Port:'Port exports',Member:'Members',
+    Setting:'Settings',Guide:'Guides',Example:'Examples'
+  })) filter.add(new Option(title,kind));
+  if (!/Mac|iPad|iPhone/.test(navigator.platform)) $('#find kbd').textContent='Ctrl K';
+}
+function results(limit=size){
+  const query = $('#query').value.toLowerCase().trim();
+  const terms = query.split(/\s+/);
+  const kind = $('#kind').value;
+  const found = reference.filter(row=>
+    (kind==='All' || row.kind===kind || (kind==='Port' && row.browser)) &&
+    terms.every(term=>row.text.includes(term)));
+  function rank(row){
+    const name=row.name.toLowerCase();
+    if(name===query || name.split('.').pop()===query)return 0;
+    if(name.includes(query))return 1;
+    if(terms.every(t=>name.includes(t)))return 2;
+    return row.kind==='Lesson'?3:4;
+  }
+  if(query)found.sort((a,b)=>rank(a)-rank(b));
+  $('#matches').textContent=found.length ? found.length+' match'+(found.length===1?'':'es') :
+    'No matches. Try fewer words or select All results.';
+  const box=$('#results');
+  box.replaceChildren();
+  function labLink(id,text){
+    const a=el('a',null,text);
+    a.href='#'+id;
+    a.onclick=()=>{drawer('menu',false);$('#search').close()};
+    return a;
+  }
+  for(const row of found.slice(0,limit)){
+    const item=el('section','hit');
+    const meta=el('div','type',row.kind);
+    if(row.browser)meta.append(el('span','port','Port'));
+    if(row.kind==='Lesson'){
+      item.append(meta,labLink(row.chapter,row.name));
+    }else{
+      const a=el('a',null,row.name+' ↗');
+      a.target='_blank';a.rel='noopener';a.href=row.url;
+      if(row.chapter)meta.append(labLink(row.chapter,'Related chapter '+row.chapter+' ›'));
+      item.append(meta,a);
+    }
+    if(row.signature)item.append(el('code',null,row.signature));
+    item.append(el('p',null,row.summary));
+    box.append(item);
+  }
+  if(found.length>limit){
+    box.append(button('Show more','Show more results',()=>results(limit+size),'more'));
+  }
+}
+function search(query=''){
+  $('#query').value=query;
+  $('#kind').value='All';
+  results();
+  $('#search').showModal();
+  $('#query').focus();
+  $('#query').select();
+  $('#results').scrollTop=0;
+}
+$('#query').oninput=$('#kind').onchange=()=>{
+  results();
+  $('#results').scrollTop=0;
+};
+$('#find').onclick=()=>search();
+document.addEventListener('keydown',e=>{
+  if(course && (e.metaKey||e.ctrlKey) && e.key.toLowerCase()==='k'){
+    e.preventDefault();
+    if($('#reference').open)$('#reference').close();
+    if($('#about').open)$('#about').close();
+    search();
+  }
+});
+function route(){
+  if(location.hash==='#api' || location.hash.startsWith('#api/')){
+    if(!chapter)render();
+    let term=location.hash.slice(5);
+    try{term=decodeURIComponent(term)}catch{}
+    search(term);
+  }else render();
+}
+$('#search').onclose=()=>{
+  if(location.hash==='#api' || location.hash.startsWith('#api/'))
+    history.replaceState(null,'','#'+key(chapter));
+};
+
 async function init(){
   const data=Uint8Array.from(atob($('#bundle').textContent),c=>c.charCodeAt(0));
   const stream=new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'));
   course=await new Response(stream).json();
   $('#license').textContent=course.license;
-  window.onhashchange=render;
-  render();
+  initSearch();
+  window.onhashchange=route;
+  route();
 }
 init().catch(e=>{notice('Could not open the notebook in this browser. '+e);status('Unavailable','error')});

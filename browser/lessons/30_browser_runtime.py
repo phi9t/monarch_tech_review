@@ -1,0 +1,122 @@
+# %% [markdown]
+"""
+# How Monarch runs in this tab
+
+The Python interpreter is CPython compiled to WebAssembly. The Monarch module is a source-level port. The browser executes upstream Python actor definitions on a local transport that satisfies the subset of methods used in the labs. Open **Source tour** to see the code that produced this page.
+
+A fresh chapter creates one Web Worker. The [worker](https://github.com/phi9t/monarch_tech_review/blob/main/browser/worker.js) loads Pyodide, installs Python files into its in-memory filesystem, then runs a [kernel](https://github.com/phi9t/monarch_tech_review/blob/main/browser/kernel.py). Each cell runs with top-level await in the chapter's shared namespace. Stopping the worker also stops an infinite loop.
+"""
+
+# %% Ask the running interpreter
+import os
+import sys
+
+import monarch
+from monarch.actor import Actor, current_rank, endpoint, this_host
+
+port = hasattr(monarch, "set_trace")
+print("Python", sys.version.split()[0], "on", sys.platform)
+print("Module", getattr(monarch, "__file__", "in-memory module"))
+print("Transport", "local asyncio" if port else "native")
+print("Controller PID", os.getpid())
+
+# %% [markdown]
+"""
+## What came from upstream?
+
+At build time [port.py](https://github.com/phi9t/monarch_tech_review/blob/main/browser/port.py) checks the git revision and uses Python's syntax tree to locate definitions in four upstream modules. It copies the original source for `Actor`, `ActorMesh`, `endpoint`, mesh operations, validation and other definitions. The builder skips the native decorator on `ValueMesh` and supplies the backing operations in [runtime.py](https://github.com/phi9t/monarch_tech_review/blob/main/browser/runtime.py).
+
+The [generated module](https://github.com/phi9t/monarch_tech_review/blob/main/docs/monarch.py) includes the upstream license. The [page builder](https://github.com/phi9t/monarch_tech_review/blob/main/browser/build.py) compresses it with the lessons and index. Your browser downloads Pyodide separately. There is no remote notebook kernel.
+"""
+
+# %% Inspect the actual loaded Python source
+import ast
+from pathlib import Path
+
+location = getattr(monarch, "__file__", None)
+if port and location:
+    source = Path(location).read_text()
+    definitions = ast.parse(source).body
+    for node in definitions:
+        if isinstance(node, ast.ClassDef) and node.name in {
+            "Actor",
+            "ActorMesh",
+            "Endpoint",
+            "ActorEndpoint",
+            "_Mailbox",
+        }:
+            print(f"{node.name:16} lines {node.lineno}–{node.end_lineno}")
+    print("Upstream files embedded")
+    print(
+        *[line for line in source.splitlines() if line.startswith("# From python/")],
+        sep="\n",
+    )
+else:
+    print("Use the linked port.py to inspect the browser build.")
+
+# %% [markdown]
+"""
+## Distinguish ranks from processes
+
+Native `spawn_procs` can create separate OS processes on a Linux host. Here each rank has its own actor instance, task context and serial mailbox in the same interpreter. Ask the actors themselves for evidence. Try changing `width`.
+"""
+
+
+# %% Compare rank identities and process identities
+class Probe(Actor):
+    def __init__(self):
+        self.slot = current_rank()["slot"]
+        self.total = 0
+
+    @endpoint
+    def where(self):
+        import os
+
+        return self.slot, os.getpid()
+
+    @endpoint
+    def add(self, payload):
+        self.total += payload.pop()
+        return self.total
+
+
+width = 3
+procs = this_host().spawn_procs({"slot": width})
+probes = procs.spawn("probe", Probe)
+addresses = list((await probes.where.call()).values())
+print("Rank and PID pairs", addresses)
+pids = {pid for rank, pid in addresses}
+print("Distinct process IDs", len(pids))
+assert len(pids) == (1 if port else width)
+
+# %% [markdown]
+"""
+## Follow a call through the transport
+
+When you run `probes.add.call(payload)`, the port checks the endpoint signature, selects slots and copies ordinary Python arguments per recipient. It creates one asyncio task per mailbox. Under a per-actor lock, the mailbox sets the current rank, calls your handler and copies the result. A future gathers the responses into a `ValueMesh`. Use **Inspect events** to compare send, start and reply order.
+"""
+
+# %% Mutate the sender after dispatch
+payload = [7]
+pending = probes.add.call(payload)
+payload[0] = 900
+totals = list((await pending).values())
+print("Sender", payload, "received totals", totals)
+assert totals == [7] * width
+
+# %% Prove that a slice points to the same state
+last = probes.slice(slot=width - 1)
+assert await last.add.call_one([2]) == 9
+observed = list((await probes.add.call([0])).values())
+print("Updated totals", observed)
+assert observed == [7] * (width - 1) + [9]
+await procs.stop()
+
+# %% [markdown]
+"""
+## What can we conclude?
+
+The two transport tests check delivery semantics for ordinary lists and actor state. They cannot establish wire compatibility, parallel CPU execution, failure isolation or network latency. Python globals can leak between local actors. A blocking handler can stall every actor in the worker. Native tensor execution, the Rust Hyperactor runtime, CUDA, NCCL and RDMA are outside this port.
+
+To reproduce the comparison in a checkout, run `python browser/test_runtime.py --lessons`, then `python browser/test_runtime.py --native --lessons` with torchmonarch installed on Linux. Run `python browser/check_browser.py --chapters 30` with Playwright to exercise the WebAssembly version.
+"""

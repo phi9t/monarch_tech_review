@@ -8,7 +8,9 @@ import re
 from pathlib import Path
 from textwrap import dedent
 
+import catalog
 import port
+import tours
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -57,22 +59,79 @@ def native_cells(path: Path):
                 yield {"markdown": False, "source": code}
 
 
+GROUPS = {
+    "01": "Monarch fundamentals",
+    "05": "Async reinforcement learning",
+    "09": "Actor programming",
+    "13": "Inside Hyperactor",
+    "17": "Clusters and operations",
+    "21": "Training and inference",
+    "26": "Systems in depth",
+}
+TITLES = {
+    "01": "Actors and messages",
+    "02": "Interactive jobs",
+    "03": "Failures and recovery",
+    "04": "Distributed tensors",
+    "05": "Rollout scheduling",
+    "06": "Worker pools",
+    "07": "Weight sync",
+    "07b": "RDMA deep dive",
+    "08": "Train a policy",
+    "09": "Mesh algebra",
+    "10": "Futures and streams",
+    "11": "Actor lifetime",
+    "12": "Concurrency",
+    "13": "Python to Rust",
+    "14": "Typed mailboxes",
+    "15": "Multicast routing",
+    "16": "Failure detection",
+    "17": "Jobs and bootstrap",
+    "18": "SPMD rendezvous",
+    "19": "Distributed telemetry",
+    "20": "Diagnose a stall",
+    "21": "Tensor dispatch",
+    "22": "Gradient overlap",
+    "23": "GPU sharing",
+    "24": "WeightBridge",
+    "25": "GRPO gradients",
+    "26": "Channels and frames",
+    "27": "Build a Rust actor",
+    "28": "Observability",
+    "29": "Recover a training job",
+    "30": "The browser port",
+}
+
+
 def course() -> dict:
     chapters = []
     native = sorted((ROOT / "notebooks").glob("[0-9]*.py"))
     lessons = sorted((HERE / "lessons").glob("[0-9]*.py"))
-    assert [p.name for p in native] == [p.name for p in lessons]
-    for path, original in zip(lessons, native, strict=True):
+    native_by_name = {p.name: p for p in native}
+    assert set(native_by_name) <= {p.name for p in lessons}
+    assert list(TITLES) == [p.stem.split("_")[0] for p in lessons]
+    assert {item[0] for item in tours.READINGS} == {
+        p.name.split("_")[0] for p in lessons if p.name not in native_by_name
+    }
+    for path in lessons:
+        key = path.stem.split("_")[0]
+        original = native_by_name.get(path.name)
         chapters.append(
             {
                 "name": path.stem,
                 "cells": parse_lesson(path),
-                "native": list(native_cells(original)),
+                "title": TITLES[key],
+                "group": GROUPS.get(key),
+                "tour": original is None,
+                "native": list(native_cells(original) if original else tours.tour(key)),
             }
         )
     lib = ROOT / "src" / "zorplex_rl"
+    entries = catalog.index()
+    assert all(e.get("chapter", "01") in TITLES for e in entries)
     return {
         "chapters": chapters,
+        "catalog": entries,
         "files": {
             "monarch.py": (DOCS / "monarch.py").read_text(),
             "zorplex_rl/__init__.py": (lib / "__init__.py").read_text(),
@@ -94,6 +153,8 @@ def build() -> None:
         template = template.replace("{{" + name + "}}", (HERE / name).read_text())
     (DOCS / "index.html").write_text(template.replace("{{course}}", packed))
     for chapter in bundle["chapters"]:
+        if chapter["tour"]:
+            continue  # Legacy links exist only for the original marimo notebooks.
         name = chapter["name"]
         link = "./index.html#" + name.split("_")[0]
         (DOCS / f"{name}.html").write_text(

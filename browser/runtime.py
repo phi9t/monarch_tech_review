@@ -60,6 +60,8 @@ actor = sys.modules[__name__] = ModuleType(__name__)
 monarch = sys.modules["monarch"] = ModuleType("monarch")
 monarch.actor = actor
 monarch.__version__ = "0.8.1+browser"
+if "__file__" in globals():  # The standalone Jupyter export runs directly from memory.
+    monarch.__file__ = actor.__file__ = __file__
 
 P = ParamSpec("P")
 R = TypeVar("R")

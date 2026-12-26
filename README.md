@@ -4,15 +4,24 @@
 
 Change `width = 4` to `width = 2` in the first cell and press **Shift + Enter**. The mesh inspector will show two actors and eight events. Scrub through the trace to see which messages were enqueued before either actor replied.
 
-The nine chapters contain 39 editable Python cells. **Run chapter** restarts Python and runs the cells in order. **Ctrl/⌘ + Enter** runs one cell without moving. Add a scratch cell to query live objects. **Stop** terminates the worker even during an infinite loop. Edits stay in this browser when local storage is available. The **.ipynb** download includes your edits, the Python transport and the Zorplex tasks for a fresh Python 3.11+ Jupyter kernel.
+The **31 chapters** contain **158 editable Python cells**. **Run chapter** restarts Python and runs the cells in order. **Ctrl/⌘ + Enter** runs one cell without moving. Add a scratch cell to query live objects. **Stop** terminates the worker even during an infinite loop. Edits stay in this browser when local storage is available. The **.ipynb** download includes your edits, the Python transport and the Zorplex tasks for a fresh Python 3.11+ Jupyter kernel.
 
 You can also [download index.html](https://github.com/phi9t/monarch_tech_review/raw/refs/heads/main/docs/index.html) and open it in a current browser. The notebook loads the pinned Pyodide 314.0.8 distribution from jsDelivr, so leave network access enabled. Code runs locally in a Web Worker. Only run code you trust.
+
+## Where to start
+
+- To inspect the runtime itself, open [30 · How Monarch runs in this tab](https://phi9t.github.io/monarch_tech_review/#30). Compare the same rank and process-identity probe in WebAssembly and native Python.
+- For an end-to-end debugging problem, open [29 · Did the trainer commit?](https://phi9t.github.io/monarch_tech_review/#29). Change which sampler holds stale weights. Check the repaired gradient against a finite difference and retry the update after losing the acknowledgement.
+- For a code walkthrough, start with [13 · Python to Rust](https://phi9t.github.io/monarch_tech_review/#13). Choose **Source tour** to follow the endpoint from Python through the native call and the pending message. Continue to chapters 14–16 to follow routing and supervision.
+- For training systems, compare [22 · Gradient overlap](https://phi9t.github.io/monarch_tech_review/#22) with [25 · GRPO](https://phi9t.github.io/monarch_tech_review/#25). Then use [19 · Distributed telemetry](https://phi9t.github.io/monarch_tech_review/#19) to distinguish one send from three receiver executions.
+
+**[Search lessons and API](https://phi9t.github.io/monarch_tech_review/#api)** (Ctrl/⌘ + K) indexes the original lesson text, code, readings and 567 pinned source entries. Try [Endpoint.stream](https://phi9t.github.io/monarch_tech_review/#api/monarch.actor.Endpoint.stream) or [mesh_orphan_timeout](https://phi9t.github.io/monarch_tech_review/#api/mesh_orphan_timeout). The index includes 170 export names from 20 Python module export lists, 217 selected class members, 56 configuration fields, 104 guides and 20 examples. An export can be a re-export, experimental feature or declaration with no target at this revision. The **Port** filter lists the 21 actor names exported by the browser runtime. It does not imply full method or transport parity.
 
 ## What executes
 
 The browser uses **CPython compiled to WebAssembly** and the **Monarch 0.8.1 Python actor frontend**. [The port builder](browser/port.py) extracts upstream definitions from the pinned submodule, including `Actor`, `ActorMesh`, `@endpoint`, mesh operations, result access, signature checks, errors and client hooks. [The browser transport](browser/runtime.py) implements the underlying operations with asyncio mailboxes, copied Python messages and logical ranks in a single interpreter. Changing an endpoint changes the code that executes.
 
-The published `torchmonarch` wheels use native bindings. The port implements the subset used in the lessons. Use `await` for pending results. It does not reproduce process isolation, native fault termination, scheduling, serialization costs or hardware performance. The trace shows event order and retains up to 5,000 events per cell. The browser's tensor, network and quorum exercises use explicit arithmetic and local buffers. Use **Native notebook** to read the corresponding full lesson and open its marimo source for real processes, PyTorch, CUDA, NCCL or RDMA.
+The published `torchmonarch` wheels use native bindings. The port implements the subset used in the lessons. Use `await` for pending results. It does not reproduce process isolation, native fault termination, scheduling, serialization costs or hardware performance. The trace shows event order and retains up to 5,000 events per cell. The browser's tensor, network and quorum exercises use explicit arithmetic and local buffers. Use **Native notebook** for the full marimo lessons in chapters 01–08. Chapters 09–29 include 63 guided Python and Rust excerpts under **Source tour**. These readings are extracted from the pinned checkout. The browser does not compile the Rust listing. The timing and histogram fixtures in chapters 19 and 28 are projections from real CPU runs. The chapters identify modeled protocols and synthetic data separately.
 
 | Chapter | Experiment |
 | --- | --- |
@@ -25,6 +34,33 @@ The published `torchmonarch` wheels use native bindings. The port implements the
 | [07 · Weight sync](https://phi9t.github.io/monarch_tech_review/#07) | Pin a snapshot during wraparound and re-shard rows into columns. |
 | [07b · RDMA](https://phi9t.github.io/monarch_tech_review/#07b) | Compare registration and copy plans with local byte buffers. |
 | [08 · Training](https://phi9t.github.io/monarch_tech_review/#08) | Train a categorical tool-use policy with generator, replay and trainer actors. |
+
+## Advanced chapters
+
+| Chapter | Experiment |
+| --- | --- |
+| [09 · Mesh algebra](https://phi9t.github.io/monarch_tech_review/#09) | Split and flatten dimension labels and catch a stride-dependent remap. |
+| [10 · Messages](https://phi9t.github.io/monarch_tech_review/#10) | Compare streaming, collecting, choosing a responder and cancelling an observation. |
+| [11 · Ownership](https://phi9t.github.io/monarch_tech_review/#11) | Handle a fatal child failure, restore state and fence off the previous generation. |
+| [12 · Concurrency](https://phi9t.github.io/monarch_tech_review/#12) | Force a lost update and bound the number of in-flight requests. |
+| [13 · Dispatch](https://phi9t.github.io/monarch_tech_review/#13) | Follow an endpoint call through serialization and the Python-to-Rust boundary. |
+| [14 · Hyperactor](https://phi9t.github.io/monarch_tech_review/#14) | Distinguish a handle, a typed reference and a mailbox port. |
+| [15 · Multicast](https://phi9t.github.io/monarch_tech_review/#15) | Construct and check a forwarding tree for overlapping selections. |
+| [16 · Supervision](https://phi9t.github.io/monarch_tech_review/#16) | Reconcile delayed health reports and examine a failure detector. |
+| [17 · Bootstrap](https://phi9t.github.io/monarch_tech_review/#17) | Compare a cached allocation with a fresh deployment and reject a stale worker. |
+| [18 · Rendezvous](https://phi9t.github.io/monarch_tech_review/#18) | Audit SPMD rank assignments, store reachability and configuration precedence. |
+| [19 · Telemetry](https://phi9t.github.io/monarch_tech_review/#19) | Join three native receiver records to their spans without inflating the counts. |
+| [20 · Stall diagnosis](https://phi9t.github.io/monarch_tech_review/#20) | Use incomplete execution history to isolate the first missing event. |
+| [21 · Tensor dispatch](https://phi9t.github.io/monarch_tech_review/#21) | Reorder an in-place mutation and catch two equal shapes with different values. |
+| [22 · Streams](https://phi9t.github.io/monarch_tech_review/#22) | Check a gradient, then move a borrow dependency and measure the modeled critical path. |
+| [23 · Serving](https://phi9t.github.io/monarch_tech_review/#23) | Place replicas on devices and compare round robin, least loaded and sticky routing. |
+| [24 · WeightBridge](https://phi9t.github.io/monarch_tech_review/#24) | Map trainer shards to a fused QKV layout and inject an early ready flag. |
+| [25 · GRPO](https://phi9t.github.io/monarch_tech_review/#25) | Verify the clipped objective and KL derivative with a two-sided finite difference. |
+| [26 · Channels](https://phi9t.github.io/monarch_tech_review/#26) | Split frames at every byte and replay messages across a reconnect. |
+| [27 · Rust](https://phi9t.github.io/monarch_tech_review/#27) | Assemble a Hyperactor reservation service and run its Python counterpart against an oracle. |
+| [28 · Observability](https://phi9t.github.io/monarch_tech_review/#28) | Reconstruct histogram bounds and truncate a modeled telemetry segment. |
+| [29 · Capstone](https://phi9t.github.io/monarch_tech_review/#29) | Replay one stale shard and recover a committed update after a lost reply. |
+| [30 · Browser port](https://phi9t.github.io/monarch_tech_review/#30) | Inspect the loaded module, count distinct processes and trace a copied payload. |
 
 ## Native notebooks
 
@@ -102,7 +138,7 @@ On Zephyr infra:
 
 ## Build and test
 
-Regenerate the Pages bundle after changing the lessons, upstream pin, Zorplex tasks or UI. The build reads the submodule and requires only Python 3.11+. Every native notebook has a matching file under [browser/lessons](browser/lessons/). Each `# %%` block is a separate cell. A chapter shares one Python namespace.
+Regenerate the Pages bundle after changing the lessons, upstream pin, Zorplex tasks or UI. The build reads the submodule and requires only Python 3.11+. Every native notebook has a matching file under [browser/lessons](browser/lessons/). Keep the advanced chapter names in [build.py](browser/build.py), line ranges in [tours.py](browser/tours.py) and the source index in [catalog.py](browser/catalog.py) in sync with the pin. Run `python -m pytest browser/test_catalog.py` after updating. Each `# %%` block is a separate cell. A chapter shares one Python namespace.
 
 ```bash
 ./scripts/export_html.sh

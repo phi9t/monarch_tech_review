@@ -7,7 +7,9 @@ from pathlib import Path
 from playwright.sync_api import Page, expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
-CHAPTERS = ["01", "02", "03", "04", "05", "06", "07", "07b", "08"]
+CHAPTERS = [
+    p.stem.split("_")[0] for p in sorted((ROOT / "browser/lessons").glob("[0-9]*.py"))
+]
 
 
 def ready(page: Page):
@@ -15,7 +17,7 @@ def ready(page: Page):
     assert page.locator("#status.ready").count(), page.locator("#notice").text_content()
 
 
-def check(page: Page, url: str):
+def check(page: Page, url: str, chapters: list[str]):
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.goto(url)
@@ -25,22 +27,48 @@ def check(page: Page, url: str):
     expect(page.locator("#ticks")).to_have_text("1 / 16")
     page.locator("#step").press("End")
     total = 0
-    for chapter in CHAPTERS:
+    for chapter in chapters:
         if chapter != "01":
             page.locator(f'nav a[href="#{chapter}"]').click()
             expect(page.locator("#chapter")).to_have_text(f"Chapter {chapter}")
         page.locator("#all").click()
         ready(page)
-        assert not page.locator(".failed").count(), page.locator(".failed").inner_text()
+        assert not page.locator(".failed").count(), page.locator(
+            ".failed .error"
+        ).first.inner_text()
+        if chapter == "08":
+            expect(page.locator(".out").last).to_contain_text("96.99")
+        if chapter == "29":
+            expect(page.locator(".out").last).to_contain_text("Ready for policy 811")
+        if chapter == "30":
+            expect(page.locator(".out").nth(1)).to_contain_text(
+                "python/monarch/_src/actor/endpoint.py"
+            )
+            expect(page.locator(".out").nth(2)).to_contain_text(
+                "Distinct process IDs 1"
+            )
         stamps = page.locator(".stamp").all_text_contents()
         assert len(stamps) >= 4 and all(s.startswith("[") for s in stamps), stamps
         total += len(stamps)
         page.locator("#read").click()
         assert page.locator("#reading pre").count() > 0
+        if chapter >= "09":
+            assert page.locator('#reading a[href*="#L"]').count() >= 2
+            expect(page.locator("#read")).to_have_text("Source tour")
         page.locator("#reference .close").click()
         print(f"PASS {chapter} · {len(stamps)} cells", flush=True)
 
-    expect(page.locator(".out").last).to_contain_text("96.99")
+    page.keyboard.press("Control+k")
+    expect(page.locator("#search")).to_be_visible()
+    page.locator("#query").fill("monarch.actor.Endpoint.stream")
+    expect(page.locator(".hit").first).to_contain_text("monarch.actor.Endpoint.stream")
+    page.locator("#query").fill("mesh_orphan_timeout")
+    page.locator("#kind").select_option("Setting")
+    expect(page.locator(".hit > a").first).to_have_text("mesh_orphan_timeout ↗")
+    page.locator("#query").fill("")
+    page.locator("#kind").select_option("Port")
+    expect(page.locator(".hit")).to_have_count(21)
+    page.keyboard.press("Escape")
     with page.expect_download() as download:
         page.locator("#save").click()
     nb = json.loads(download.value.path().read_text())
@@ -83,6 +111,18 @@ def check(page: Page, url: str):
     page.locator("#toggle").click()
     page.locator("#menu").click()
     expect(page.locator("nav")).to_be_visible()
+    page.locator("#find").click()
+    page.locator("#query").fill("grpo")
+    page.locator("#kind").select_option("Lesson")
+    page.locator('.hit a[href="#25"]').click()
+    expect(page.locator("#chapter")).to_have_text("Chapter 25")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.goto(url + "#api/monarch.actor.Endpoint.stream")
+    expect(page.locator("#query")).to_have_value("monarch.actor.Endpoint.stream")
+    expect(page.locator("#search")).to_be_visible()
+    assert page.evaluate(
+        "document.querySelector('#search').scrollWidth <= document.querySelector('#search').clientWidth"
+    )
     assert not errors, errors
     print(
         f"PASS {total} cells, native reader, trace, edits, export, restart and mobile layout"
@@ -92,10 +132,15 @@ def check(page: Page, url: str):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("url", nargs="?", default=(ROOT / "docs/index.html").as_uri())
+    parser.add_argument("--chapters", nargs="+", choices=CHAPTERS, default=CHAPTERS)
     args = parser.parse_args()
     with sync_playwright() as play:
         browser = play.chromium.launch()
         try:
-            check(browser.new_page(viewport={"width": 1400, "height": 920}), args.url)
+            check(
+                browser.new_page(viewport={"width": 1400, "height": 920}),
+                args.url,
+                args.chapters,
+            )
         finally:
             browser.close()
