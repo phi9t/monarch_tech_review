@@ -658,8 +658,8 @@ READINGS = [
     (
         "33",
         "browser/processes.js",
-        144,
-        173,
+        159,
+        188,
         "Connect a new rank",
         "Which data does the controller transfer once and which resources are unique to each process?",
     ),
@@ -698,8 +698,8 @@ READINGS = [
     (
         "34",
         "browser/processes.js",
-        85,
-        109,
+        100,
+        124,
         "Reject pending requests",
         "How are sibling calls separated from calls to a lost process?",
     ),
@@ -711,6 +711,38 @@ READINGS = [
         "Map worker status into Rust",
         "Which adapter fields describe a single process and which belong to its controller?",
     ),
+    (
+        "35",
+        "browser/processes.js",
+        10,
+        25,
+        "Load the array runtime",
+        "How is a failed download retried?",
+    ),
+    (
+        "35",
+        "src/monarch_numpy/rows.py",
+        125,
+        146,
+        "Place the row blocks",
+        "Which rank receives the extra row on an uneven split?",
+    ),
+    (
+        "35",
+        "src/monarch_numpy/rows.py",
+        63,
+        106,
+        "Record a NumPy operation",
+        "Which inputs can be validated with zero local rows?",
+    ),
+    (
+        "35",
+        "src/monarch_numpy/rows.py",
+        45,
+        59,
+        "Evaluate inside an actor",
+        "What crosses the return channel when reducing?",
+    ),
 ]
 
 
@@ -720,7 +752,7 @@ def tour(chapter):
             continue
         base, url = (
             (ROOT, "https://github.com/phi9t/monarch_tech_review/blob/main/")
-            if path.startswith("browser/")
+            if path.startswith(("browser/", "src/"))
             else (BASE, LINK)
         )
         lines = (base / path).read_text().splitlines()

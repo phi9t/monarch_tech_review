@@ -22,6 +22,8 @@ class Player(Actor):
         return f"Seat {self.seat} · {message} · hit {self.hits}"
 
 
+if "procs" in globals():
+    await procs.stop()
 procs = this_host().spawn_procs({"seat": width})
 players = procs.spawn("players", Player)
 replies = await players.ping.call("hello")

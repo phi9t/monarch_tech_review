@@ -60,6 +60,21 @@ def check(page: Page, url: str, chapters: list[str]):
             expect(
                 page.locator(".wasm-stats").filter(has_text="Channel protocol").first
             ).to_be_visible()
+        if chapter == "35":
+            expect(page.locator(".out").nth(1)).to_contain_text("NumPy 2.4.6")
+            expect(page.locator(".out").nth(1)).to_contain_text("Rows per rank [4, 3]")
+            expect(page.locator(".out").nth(3)).to_contain_text(
+                "Partial sums match dense NumPy"
+            )
+            if workers:
+                expect(page.locator(".out").nth(3)).to_contain_text(
+                    "4 Tokio deliveries"
+                )
+                expect(
+                    page.locator(".wasm-stats")
+                    .filter(has_text="Hyperactor frames")
+                    .first
+                ).to_be_visible()
         if chapter == "33":
             expected = "['left', 'empty']" if workers else "['left', 'left']"
             expect(page.locator(".out").nth(1)).to_contain_text(expected)
@@ -131,7 +146,11 @@ def check(page: Page, url: str, chapters: list[str]):
     expect(page.locator("#chapter")).to_have_text("Chapter 01")
     ready(page)
     editor = page.locator("textarea").first
-    editor.fill(editor.input_value().replace("width = 4", "width = 2"))
+    source = editor.input_value()
+    editor.fill(source.replace("width = 4", "width = 5"))
+    editor.press("Control+Enter")
+    expect(page.locator(".out").first).to_contain_text("Seat 4", timeout=60000)
+    editor.fill(source.replace("width = 4", "width = 2"))
     editor.press("Control+Enter")
     expect(page.locator("#ticks")).to_have_text("8 / 8", timeout=60000)
     expect(page.locator(".out").first).not_to_contain_text("Seat 2")

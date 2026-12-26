@@ -2,10 +2,11 @@
 """
 # Distributed tensors
 
-Split a matrix multiplication over two mesh dimensions. Data-parallel ranks own rows. Tensor-parallel ranks split the input features. Which dimension needs a sum?
+Split a matrix multiplication over two mesh dimensions. Data-parallel ranks own rows. Tensor-parallel ranks split the input features. Each actor runs a NumPy kernel on its local shard. Which dimension needs a sum?
 """
 
 # %% Place the shards
+import numpy as np
 from monarch.actor import Actor, current_rank, endpoint, this_host
 
 X = [[1, 2, 3, 4], [2, 1, 0, 3], [3, 1, 1, 0], [0, 2, 2, 1]]
@@ -18,19 +19,18 @@ class Shard(Actor):
         p = current_rank()
         self.rows = list(range(p["dp"], len(X), dp))
         cols = range(p["tp"], len(w), tp)
-        self.x = [[X[i][j] for j in cols] for i in self.rows]
-        self.w = [w[j] for j in cols]
+        self.x = X[np.ix_(self.rows, list(cols))]
+        self.w = w[list(cols)]
 
     @endpoint
     def matvec(self):
-        return [
-            (i, sum(a * b for a, b in zip(row, self.w)))
-            for i, row in zip(self.rows, self.x)
-        ]
+        return list(zip(self.rows, (self.x @ self.w).tolist(), strict=True))
 
 
+if "mesh" in globals():
+    await mesh.stop()
 mesh = this_host().spawn_procs({"dp": dp, "tp": tp})
-shards = mesh.spawn("shards", Shard, X, w, dp, tp)
+shards = mesh.spawn("shards", Shard, np.asarray(X), np.asarray(w), dp, tp)
 partials = await shards.matvec.call()
 for p, pairs in partials.items():
     print(dict(p), "→", pairs)
@@ -58,7 +58,7 @@ viz({f"Row {i}": y for i, y in enumerate(out)})
 """
 ## Separate a layout change from a transfer
 
-Flattening a mesh changes its address space. It does not reshuffle tensor storage. Check the rank order and choose a single partial to inspect. Native Monarch uses `mesh.activate()` to dispatch PyTorch operations and `monarch.inspect` to materialize a remote result. The browser uses small Python lists.
+Flattening a mesh changes its address space. It does not reshuffle tensor storage. Check the rank order and choose a single partial to inspect. Native Monarch uses `mesh.activate()` to dispatch PyTorch operations and `monarch.inspect` to materialize a remote result. Here each rank slices a copy of the inputs before computing. Chapter 35 sends only each rank's assigned rows and uses NumPy’s operator dispatch.
 """
 # %% Inspect one result
 flat = partials.flatten("rank")

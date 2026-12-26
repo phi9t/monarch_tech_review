@@ -8,7 +8,8 @@ import math
 import traceback
 
 import monarch
-from pyodide.code import eval_code_async
+from js import monarchProcesses
+from pyodide.code import eval_code_async, find_imports
 
 events = []
 charts = []
@@ -35,8 +36,6 @@ class Output(io.StringIO):
 
 
 if monarch.worker_id:
-    from js import monarchProcesses
-
     monarch.set_trace(lambda event: monarchProcesses.event(json.dumps(event)))
 else:
     monarch.set_trace(trace)
@@ -52,6 +51,8 @@ async def run_cell(source, number):
     linecache.cache[name] = (len(source), None, source.splitlines(True), name)
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
         try:
+            if {"numpy", "monarch_numpy"}.intersection(find_imports(source)):
+                await monarchProcesses.requireNumpy()
             value = await eval_code_async(source, globals=scope, filename=name)
             if value is not None:
                 scope["_"] = value

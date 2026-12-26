@@ -171,7 +171,7 @@ function render() {
   $('#native').textContent = chapter.tour ? 'Lab source ↗' : 'Source ↗';
   $('#reference .hint').textContent = key(chapter)==='30' ?
     'These excerpts come from the browser port in this repository.' : key(chapter)>='32' ?
-    'Follow the links from the upstream receiver and framer to the browser adapters in this repository.' : chapter.tour ?
+    'Follow the implementation from Python calls through worker and Rust adapters in this repository.' : chapter.tour ?
     'Read these excerpts from Monarch 0.8.1 alongside the experiment. Follow each link for the surrounding code on GitHub.' :
     'Read the full marimo lesson here. Run the native code on a compatible host, or close this view to experiment in Python in this tab.';
   const dir=chapter.tour?'browser/lessons/':'notebooks/';
@@ -418,6 +418,13 @@ function download(){
     'specs = sys.modules["zorplex_rl.task_specs"] = types.ModuleType("zorplex_rl.task_specs")',
     'exec('+JSON.stringify(course.files['zorplex_rl/task_specs.py'])+', vars(specs))',
     'exec('+JSON.stringify(course.files['zorplex_rl/__init__.py'])+', vars(pkg))',
+    ...([...cells].some(c=>c.input.value.includes('monarch_numpy')) ? [
+      'if "monarch_numpy" in sys.modules: raise RuntimeError("Restart in a fresh kernel")',
+      'arrays = sys.modules["monarch_numpy"] = types.ModuleType("monarch_numpy")',
+      'arrays.__path__ = []',
+      'arrays.rows = sys.modules["monarch_numpy.rows"] = types.ModuleType("monarch_numpy.rows")',
+      'exec('+JSON.stringify(course.files['monarch_numpy/rows.py'])+', vars(arrays.rows))'
+    ] : []),
     'def viz(values): print(values)'
   ].join('\n');
   const blocks=[];
@@ -426,7 +433,7 @@ function download(){
     if(!md)Object.assign(cell,{execution_count:null,outputs:[]});
     blocks.push(cell);
   }
-  add('This export uses the pure Python transport in a fresh CPython 3.11+ kernel. The WebAssembly module is only loaded in the browser edition. Native and Wasm observations use separate branches.',true);
+  add('This export uses the pure Python transport in a fresh CPython 3.11+ kernel. Install NumPy for array chapters. The WebAssembly module is only loaded in the browser edition. Native and Wasm observations use separate branches.',true);
   add(setup);
   let i=0;
   for(const c of chapter.cells){

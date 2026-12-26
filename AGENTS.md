@@ -8,6 +8,7 @@
 - `src/zorplex_rl/`: Zorplex task specs and evaluation logic.
 - `src/rl_primitives.py`: shared RL dataclasses used across notebooks.
 - `scripts/`: operational scripts (`export_html.sh`, benchmark/eval runners, sanity tests).
+- `src/monarch_numpy/rows.py` owns row placement, supported NumPy operations, explicit materialization and reductions. Keep CPython exports, Pyodide workers and native checks aligned when changing this binding.
 - `browser/`: browser UI, worker, actor transport and ordered lab cells. Keep a corresponding lab for each native notebook. Advanced labs pair with upstream readings in `browser/tours.py`. Check the index, readings and lesson metadata when changing the pin. Rebuild and verify `docs/monarch.wasm` with the instructions in `browser/wasm/README.md` when the Rust sources change.
 - `docs/`: the generated browser notebook, chapter redirects and Monarch port. Edit their sources in `browser/`. The Monarch–Ray comparison is maintained directly.
 - `.vscode/`: committed [`extensions.json`](.vscode/extensions.json) and [`settings.json`](.vscode/settings.json) (marimo + Python defaults for Cursor/VS Code); other paths under `.vscode/` stay gitignored.
@@ -37,7 +38,7 @@ When aligning this repo with a new **Monarch release** (example: PyPI `torchmona
 - `./scripts/zephyr_uv_sync.sh`: sync `.venv` while reusing Zephyr-provided packages.
 - `./scripts/zephyr_uv_run.sh marimo edit notebooks/01_history_and_vision.py`: open notebook in interactive edit mode.
 - `./scripts/zephyr_uv_run.sh marimo run notebooks/01_history_and_vision.py`: run notebook as read-only app.
-- `./scripts/export_html.sh` rebuilds the portable notebook using the checked-out Monarch source. Run `python browser/check_browser.py` with Playwright and Chromium installed to execute all labs. Native marimo validation writes to `build/native` by default.
+- `./scripts/export_html.sh` rebuilds the portable notebook using the checked-out Monarch source. Run `python browser/build.py --check` before a rebuild to identify stale committed artifacts. Run `uv run --script browser/verify.py --install-browser` for the CPU-only release checks, including both backends, actual worker loss, a notebook export and all lessons. See the README for prerequisites. Native marimo validation writes to `build/native` by default.
 - `./scripts/zephyr_uv_run.sh pytest`: run Python tests and script-based test files.
 - `./scripts/zephyr_uv_run.sh ruff check .` and `./scripts/zephyr_uv_run.sh ruff format .`: lint and format code.
 

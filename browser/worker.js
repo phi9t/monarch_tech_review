@@ -55,6 +55,7 @@ async function boot(config) {
   }
   if (!py) throw lastError;
   const cwd = py.FS.cwd();
+  py.FS.mkdirTree(cwd + '/monarch_numpy');
   py.FS.mkdirTree(cwd + '/zorplex_rl');
   py.FS.mkdirTree(cwd + '/cloudpickle');
   for (const [name, source] of Object.entries(files))

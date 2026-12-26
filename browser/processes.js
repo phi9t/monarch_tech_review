@@ -9,6 +9,20 @@ function processBackend(config, core) {
   const totals = {tokio_receives:0, mail_admissions:0, mail_completions:0};
   const generation = 1; // Process ids are never recycled within one session.
 
+  // The package belongs to an interpreter. Load before unpickling the first
+  // array, including when a live worker predates the controller's first import.
+  let numpy;
+  function requireNumpy() {
+    if (!numpy) {
+      numpy = py.loadPackage('numpy').then(() => {
+        py.runPython("import numpy");
+      }).catch(error => {
+        numpy = undefined;
+        throw error;
+      });
+    }
+    return numpy;
+  }
   function address(pid, actor, id) {
     const len = core.port_format(pid, actor, generation, id);
     const ptr = core.port_buffer();
@@ -38,7 +52,7 @@ function processBackend(config, core) {
     const wire = packet(payload, tag);
     const seq = outgoing.get(pid) ?? 0;
     if (seq > 0xffffffff) throw Error('Channel sequence exhausted');
-    channel.postMessage({kind:'frame', address:address(pid, actor, id), actor, id, seq, wire}, [wire.buffer]);
+    channel.postMessage({kind:'frame', address:address(pid, actor, id), actor, id, seq, wire, numpy:!!numpy}, [wire.buffer]);
     outgoing.set(pid, seq + 1);
   }
   function request(pid, actor, payload) {
@@ -67,6 +81,7 @@ function processBackend(config, core) {
     const tag = core.packet_tag();
     if (tag === 1) {
       try {
+        if (msg.numpy) await requireNumpy();
         const response = await handle(pid, actor, payload);
         stats();
         send(pid, actor, id, 2, response);
@@ -78,7 +93,7 @@ function processBackend(config, core) {
       if (!call || call.pid !== pid || call.actor !== actor || (tag !== 2 && tag !== 3))
         throw Error('Unexpected Hyperactor response');
       pending.delete(id);
-      if (tag === 2) call.resolve(payload);
+      if (tag === 2) call.resolve(msg.numpy ? requireNumpy().then(() => payload) : payload);
       else call.reject(Error(decoder.decode(payload)));
     }
   }
@@ -172,7 +187,7 @@ function processBackend(config, core) {
     return pid;
   }
   return {
-    is_dead:pid => dead.has(pid), id:me, enabled:config.workers, launch, request, terminate, address,
+    requireNumpy, is_dead:pid => dead.has(pid), id:me, enabled:config.workers, launch, request, terminate, address,
     event:json => config.port.postMessage({kind:'trace',json}),
     deliveries:() => totals.tokio_receives,
     count:name => totals[name],

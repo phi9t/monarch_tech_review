@@ -1,5 +1,6 @@
 """Build the complete notebook as one portable HTML file using the standard library."""
 
+import argparse
 import ast
 import base64
 import gzip
@@ -107,10 +108,11 @@ TITLES = {
     "32": "Tokio in the browser",
     "33": "Process isolation",
     "34": "Worker failure and recovery",
+    "35": "NumPy on a mesh",
 }
 
 
-def course() -> dict:
+def course(frontend: str) -> dict:
     chapters = []
     native = sorted((ROOT / "notebooks").glob("[0-9]*.py"))
     lessons = sorted((HERE / "lessons").glob("[0-9]*.py"))
@@ -155,7 +157,8 @@ def course() -> dict:
         "wasm": base64.b64encode(compile_core.checked_bytes()).decode(),
         "files": {
             **codec,
-            "monarch.py": (DOCS / "monarch.py").read_text(),
+            "monarch_numpy/rows.py": (ROOT / "src/monarch_numpy/rows.py").read_text(),
+            "monarch.py": frontend,
             "zorplex_rl/__init__.py": (lib / "__init__.py").read_text(),
             "zorplex_rl/task_specs.py": (lib / "task_specs.py").read_text(),
         },
@@ -167,11 +170,20 @@ def course() -> dict:
     }
 
 
-def build() -> None:
+def build(*, check: bool = False, destination: Path = DOCS) -> None:
+    """Generate from source, or compare without overwriting a stale checkout."""
+    stale = []
+
+    def output(name: str, content: str) -> None:
+        path = destination / name
+        if not check:
+            path.write_text(content)
+        elif not path.is_file() or path.read_bytes() != content.encode():
+            stale.append(name)
+
     frontend = port.build()
     compile(frontend, "monarch.py", "exec")
-    (DOCS / "monarch.py").write_text(frontend)
-    bundle = course()
+    bundle = course(frontend)
     payload = json.dumps(bundle, ensure_ascii=False, separators=(",", ":")).encode()
     packed = base64.b64encode(gzip.compress(payload, compresslevel=9, mtime=0)).decode()
     template = (HERE / "index.html").read_text()
@@ -184,19 +196,51 @@ def build() -> None:
         "app.js",
     ]:
         template = template.replace("{{" + name + "}}", (HERE / name).read_text())
-    (DOCS / "index.html").write_text(template.replace("{{course}}", packed))
+    output("monarch.py", frontend)
+    if check:
+        # CPython versions and zlib builds can produce different gzip headers.
+        # Compare the exact surrounding frontend and the uncompressed payload.
+        before, after = template.split("{{course}}")
+        page = destination / "index.html"
+        actual = page.read_bytes().decode() if page.is_file() else ""
+        if not actual.startswith(before) or not actual.endswith(after):
+            stale.append("index.html (frontend)")
+        elif (
+            gzip.decompress(
+                base64.b64decode(actual[len(before) : -len(after)], validate=True)
+            )
+            != payload
+        ):
+            stale.append("index.html (course)")
+    else:
+        output("index.html", template.replace("{{course}}", packed))
     for chapter in bundle["chapters"]:
         if chapter["tour"]:
             continue  # Legacy links exist only for the original marimo notebooks.
         name = chapter["name"]
         link = "./index.html#" + name.split("_")[0]
-        (DOCS / f"{name}.html").write_text(
+        output(
+            f"{name}.html",
             '<!doctype html><html lang="en"><meta charset="utf-8">\n'
             f'<meta http-equiv="refresh" content="0;url={link}">\n'
-            f'<title>Monarch · {name}</title><a href="{link}">Open notebook</a></html>\n'
+            f'<title>Monarch · {name}</title><a href="{link}">Open notebook</a></html>\n',
         )
-    print(f"Built {len(bundle['chapters'])} chapters in {DOCS / 'index.html'}")
+    if stale:
+        raise ValueError(
+            f"Stale generated files {', '.join(stale)}. Run ./scripts/export_html.sh"
+        )
+    action = "Verified" if check else "Built"
+    total = sum(not c["markdown"] for ch in bundle["chapters"] for c in ch["cells"])
+    print(
+        f"{action} {len(bundle['chapters'])} chapters and {total} cells in {destination / 'index.html'}"
+    )
 
 
 if __name__ == "__main__":
-    build()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="Verify the committed outputs without writing to docs/",
+    )
+    build(check=parser.parse_args().check)

@@ -4,12 +4,13 @@
 
 Change `width = 4` to `width = 2` in the first cell and press **Shift + Enter**. The mesh inspector will show two actors and eight events. Scrub through the trace to see which messages were enqueued before either actor replied.
 
-The **35 chapters** contain **180 editable Python cells**. **Run chapter** restarts Python and runs the cells in order. **Ctrl/⌘ + Enter** runs one cell without moving. Add a scratch cell to query live objects. **Stop** terminates the worker even during an infinite loop. Edits stay in this browser when local storage is available. The **.ipynb** download includes your edits, the pure Python transport and the Zorplex tasks for a fresh Python 3.11+ Jupyter kernel. The compiled Rust path runs in the browser edition.
+The **36 chapters** contain **185 editable Python cells**. **Run chapter** restarts Python and runs the cells in order. **Ctrl/⌘ + Enter** runs one cell without moving. Add a scratch cell to query live objects. **Stop** terminates the worker even during an infinite loop. Edits stay in this browser when local storage is available. The **.ipynb** download includes your edits, the pure Python transport and the Zorplex tasks for a fresh Python 3.11+ Jupyter kernel. The compiled Rust path runs in the browser edition.
 
 You can also [download index.html](https://github.com/phi9t/monarch_tech_review/raw/refs/heads/main/docs/index.html) and open it in a current browser. The notebook loads the pinned Pyodide 314.0.8 distribution from jsDelivr, so leave network access enabled. Code runs locally in Web Workers. Only run code you trust.
 
 ## Where to start
 
+- To run real CPU array kernels, open [35 · NumPy on a mesh](https://phi9t.github.io/monarch_tech_review/#35). Place an uneven row split once, compute `np.tanh(x @ weight + bias)`, then compare actor-side sums with dense NumPy.
 - To test process isolation, open [33 · Process isolation](https://phi9t.github.io/monarch_tech_review/#33). Write a module global on one rank, read it from a colocated actor and relay a call and a receipt through two different channels.
 - To lose a worker mid-request, open [34 · Worker failure and recovery](https://phi9t.github.io/monarch_tech_review/#34). Kill it after an uncommitted update, verify the sibling survives and rebuild from a checkpoint.
 - To test Tokio in a browser, open [32 · Tokio on a browser thread](https://phi9t.github.io/monarch_tech_review/#32). Wake a Rust task from JavaScript, cancel partial reads and inspect two independent workers. See [what still needs a host](browser/wasm/PORTABILITY.md).
@@ -25,13 +26,34 @@ You can also [download index.html](https://github.com/phi9t/monarch_tech_review/
 
 The browser uses **CPython compiled to WebAssembly** and the **Monarch 0.8.1 Python actor frontend**. [The port builder](browser/port.py) extracts upstream definitions from the pinned submodule, including `Actor`, `ActorMesh`, `@endpoint`, mesh operations, result access, signature checks, errors and client hooks. [The worker](browser/worker.js) also instantiates [a second WebAssembly module](docs/monarch.wasm) compiled from pinned Rust code. Mesh rank conversion and selection, Hyperactor sequence assignment and receiver reordering execute in Rust. [The Python adapter](browser/runtime.py) owns handler tasks and serializes Python values. [The worker transport](browser/processes.js) uses Hyperactor's Rust port identities, parser, tagged frames and mesh health transitions. Tokio 1.54.1 drives an upstream Hyperactor receiver task per mailbox. The Rust queue selects which handler runs next. The cast and channel exercises call the compiled algorithms directly. [Build details and limitations](browser/wasm/README.md) describe each boundary.
 
+### Run NumPy on actor ranks
+
+A cell that imports NumPy or the [row binding](src/monarch_numpy/rows.py) triggers a lazy NumPy 2.4.6 download from the [Pyodide 314.0.8 distribution](https://pyodide.org/en/stable/usage/packages-in-pyodide.html). Workers load the package before unpickling array messages. Kernels execute inside the receiving interpreter. An ordinary endpoint can send and receive real ndarrays. Serialized frames still have an 8 MiB limit.
+
+```python
+import numpy as np
+from monarch.actor import this_host
+from monarch_numpy.rows import shard_rows
+
+pool = this_host().spawn_procs({"row": 2})
+try:
+    x = await shard_rows(pool, np.arange(21, dtype=np.float32).reshape(7, 3))
+    scores = np.tanh(x @ np.eye(3, dtype=np.float32) + 0.5)
+    print(await np.sum(scores, axis=0))  # Only one vector returns per rank
+    print(await scores.gather())         # Materialize all seven rows
+finally:
+    await pool.stop()
+```
+
+Each plan has one two-dimensional numeric input split across a one-dimensional process mesh. Unary ufuncs, scalar or feature-vector arithmetic and a replicated right-hand matrix preserve the row layout. The binding infers shape and dtype from a zero-row input. Each evaluation replays the plan against the original blocks. `await x.stop()` invalidates related expressions. Implicit conversion and mutation are refused. See [the supported operations](src/monarch_numpy/rows.py). PyTorch and JAX do not ship with this Pyodide runtime. This NumPy adapter does not implement autograd, XLA, or Monarch's PyTorch dispatcher.
+
 ### Choose a process backend
 
 **Workers** is the default. It gives every rank of `this_host().spawn_procs(...)` a dedicated Worker with its own Pyodide, module cache, Tokio runtime and Wasm memory. `this_proc().spawn(...)` stays in the caller's interpreter. The controller transfers a compiled WebAssembly.Module at boot and connects each pair of processes with a MessageChannel. Actor calls, replies and explicit port messages go directly to the destination. Hyperactor frames carry trusted cloudpickle payloads. The browser envelope and Python codec are specific to this port. Keep the page and notebook code trusted.
 
 The **Local** option runs logical ranks in the controller for lower memory use. The header selector restarts the kernel and preserves edits. Append `?backend=workers` or `?backend=local` before the chapter fragment to override defaults. In Workers mode, create process meshes on the controller. A session supports eight live process workers and 8 MiB per serialized message. Reuse the pool, call `await pool.stop()` when done, or use **Run chapter** for a clean session. Worker IDs belong to the kernel and are independent of OS PIDs.
 
-The published `torchmonarch` wheels use native bindings. The port implements the subset used in the lessons. Use `await` for pending results. Worker termination and recovery are browser operations. Native scheduling, transport interoperability, serialization costs and hardware performance require a host. The trace shows event order and retains up to 5,000 events per cell. The browser's tensor, network and quorum exercises use explicit arithmetic and local buffers. Use **Native notebook** for the full marimo lessons in chapters 01–08. Chapters 09–29 include 63 guided Python and Rust excerpts under **Source tour**. These readings are extracted from the pinned checkout. The chapter 27 example is a separate Rust application for native builds. The browser loads its own precompiled Rust components. The timing and histogram fixtures in chapters 19 and 28 are projections from real CPU runs. The chapters identify modeled protocols and synthetic data separately.
+The published `torchmonarch` wheels use native bindings. The port implements the subset used in the lessons. Use `await` for pending results. Worker termination and recovery are browser operations. Native scheduling, transport interoperability, serialization costs and hardware performance require a host. The trace shows event order and retains up to 5,000 events per cell. Chapters 04 and 35 run NumPy kernels. The network and quorum exercises model cluster services with local buffers. Use **Native notebook** for the full marimo lessons in chapters 01–08. Chapters 09–29 include 63 guided Python and Rust excerpts under **Source tour**. These readings are extracted from the pinned checkout. The chapter 27 example is a separate Rust application for native builds. The browser loads its own precompiled Rust components. The timing and histogram fixtures in chapters 19 and 28 are projections from real CPU runs. The chapters identify modeled protocols and synthetic data separately.
 
 | Chapter | Experiment |
 | --- | --- |
@@ -75,6 +97,7 @@ The published `torchmonarch` wheels use native bindings. The port implements the
 | [32 · Tokio](https://phi9t.github.io/monarch_tech_review/#32) | Observe a receiver task on a normal actor call, wake parked tasks, fragment a frame and send work to two peer workers. |
 | [33 · Workers](https://phi9t.github.io/monarch_tech_review/#33) | Probe interpreter isolation, send a mesh and a reply port to a peer, and check a binary payload. |
 | [34 · Failure](https://phi9t.github.io/monarch_tech_review/#34) | Terminate a worker with a pending call, verify a sibling and reject the stale address after recovery. |
+| [35 · NumPy](https://phi9t.github.io/monarch_tech_review/#35) | Run a sharded affine layer with real NumPy ufuncs and compare partial reductions to dense execution. |
 
 ## Native notebooks
 
@@ -152,23 +175,31 @@ On Zephyr infra:
 
 ## Build and test
 
+From a checkout with Git, uv, Node, Chromium system dependencies and outbound access to jsDelivr, verify the published artifacts and run every browser chapter with one command. This uses a separate Python 3.12 environment and leaves the project's Torch stack alone.
+
+```bash
+git submodule update --init third_party/monarch
+uv run --script browser/verify.py --install-browser
+```
+
+Omit `--install-browser` after the first run. To focus on tensors and transport, add `--chapters 04 33 34 35`. The [verifier](browser/verify.py) first checks the committed Python, frontend, embedded payload, redirects, and Rust receipt against their sources. It then runs Ruff, Python tests, Node Wasm tests, and Chromium against a loopback server. It exercises suspended calls, worker shutdown, Local mode and the downloaded NumPy notebook even on a focused run. The verifier does not rebuild stale files. `python3 browser/build.py --check` runs just the source and artifact checks.
+
 Regenerate the Pages bundle after changing the lessons, upstream pin, Zorplex tasks or UI. The HTML build reads the submodule and the checked-in WebAssembly module and requires only Python 3.11+. After a Rust change or pin update, [rebuild the module](browser/wasm/README.md) first. Every native notebook has a matching file under [browser/lessons](browser/lessons/). Keep the advanced chapter names in [build.py](browser/build.py), line ranges in [tours.py](browser/tours.py) and the source index in [catalog.py](browser/catalog.py) in sync with the pin. Run `python -m pytest browser/test_catalog.py` after updating. Each `# %%` block is a separate cell. A chapter shares one Python namespace.
 
 ```bash
 ./scripts/export_html.sh
 python3 browser/port.py --check
 python3 browser/test_runtime.py
-python3 browser/test_runtime.py --lessons
+uv run --no-project --with numpy==2.4.6 python browser/test_runtime.py --lessons
 uv run python browser/test_runtime.py --native
 uv run python browser/test_runtime.py --native --lessons
-uv run --no-project --with playwright playwright install chromium
-uv run --no-project --with playwright python browser/check_browser.py
+uv run --script browser/verify.py --chapters 04 33 34 35
 ```
 
 The same nine labs also passed against the 26 December 2026 nightly. Check compatibility in a separate environment without changing the stable pin.
 
 ```bash
-uv run --no-project --with torchmonarch==0.9.0.dev20261226 python browser/test_runtime.py --native --native-version 0.9.0.dev20261226 --lessons
+uv run --no-project --with numpy==2.4.6 --with torchmonarch==0.9.0.dev20261226 python browser/test_runtime.py --native --native-version 0.9.0.dev20261226 --lessons
 ```
 
 Commit the generated [docs](docs/) with the sources. The existing GitHub Pages workflow deploys that directory on pushes to main. Previous chapter URLs redirect to the matching lab. To exercise all nine native notebooks through marimo export and interactive launch, use the validation script. It writes standalone native snapshots to `build/native/` to keep Pages intact.
