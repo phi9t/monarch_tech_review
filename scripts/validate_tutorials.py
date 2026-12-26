@@ -246,7 +246,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--output-dir",
         type=Path,
-        default=REPO_ROOT / "docs",
+        default=REPO_ROOT / "build" / "native",
         help="Directory for exported HTML files.",
     )
     parser.add_argument("--host", default="127.0.0.1")

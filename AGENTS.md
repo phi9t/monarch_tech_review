@@ -1,19 +1,20 @@
 # Repository Guidelines
 
 ## Project Structure & Module Organization
-- `third_party/monarch`: Git submodule for **[Monarch](https://github.com/meta-pytorch/monarch)** sources (pinned to release **v0.4.1**). Run `git submodule update --init --recursive` after clone. The Python package is still **`torchmonarch`** from PyPI at the same version.
+- `third_party/monarch`: Git submodule for **[Monarch](https://github.com/meta-pytorch/monarch)** sources (pinned to release **v0.8.1**). Run `git submodule update --init --recursive` after clone. The Python package is still **`torchmonarch`** from PyPI at the same version.
 - `notebooks/`: Primary marimo notebooks (`01_...py` through `08_...py`) for the presentation flow; keep filenames numeric and topic-based (example: `09_new_topic.py`).
 - `src/`: Reusable Python modules.
 - `src/monarch_utils/`: service registry and routing utilities.
 - `src/zorplex_rl/`: Zorplex task specs and evaluation logic.
 - `src/rl_primitives.py`: shared RL dataclasses used across notebooks.
 - `scripts/`: operational scripts (`export_html.sh`, benchmark/eval runners, sanity tests).
-- `docs/`: generated HTML exports for GitHub Pages; treat as build artifacts from notebooks.
+- `browser/`: browser UI, worker, actor transport and ordered lab cells. Keep one lab per native notebook.
+- `docs/`: the generated browser notebook, chapter redirects and Monarch port. Edit their sources in `browser/`. The Monarch–Ray comparison is maintained directly.
 - `.vscode/`: committed [`extensions.json`](.vscode/extensions.json) and [`settings.json`](.vscode/settings.json) (marimo + Python defaults for Cursor/VS Code); other paths under `.vscode/` stay gitignored.
 
 ## Bumping Monarch (`torchmonarch` + submodule)
 
-When aligning this repo with a new **Monarch release** (example: PyPI `torchmonarch==0.4.1` and git tag `v0.4.1` on [meta-pytorch/monarch](https://github.com/meta-pytorch/monarch)):
+When aligning this repo with a new **Monarch release** (example: PyPI `torchmonarch==0.8.1` and git tag `v0.8.1` on [meta-pytorch/monarch](https://github.com/meta-pytorch/monarch)):
 
 1. Set **`torchmonarch==<version>`** in [`pyproject.toml`](pyproject.toml). Adjust **`torch==...`** only if release notes or Zephyr Spack require it; keep Zephyr’s rule of not installing conflicting CUDA wheels in `.venv`.
 2. In **`third_party/monarch`**: `git fetch origin && git checkout <tag>` (detached HEAD at release commit).
@@ -36,12 +37,12 @@ When aligning this repo with a new **Monarch release** (example: PyPI `torchmona
 - `./scripts/zephyr_uv_sync.sh`: sync `.venv` while reusing Zephyr-provided packages.
 - `./scripts/zephyr_uv_run.sh marimo edit notebooks/01_history_and_vision.py`: open notebook in interactive edit mode.
 - `./scripts/zephyr_uv_run.sh marimo run notebooks/01_history_and_vision.py`: run notebook as read-only app.
-- `./scripts/export_html.sh`: export all notebooks to `docs/` and refresh `docs/index.html`. During export, HuggingFace is online by default; **`MARIMO_NOTEBOOK_EXPORT=1`** (default) skips long live SPMD cells in `02_interactive_devx.py` — set `MARIMO_NOTEBOOK_EXPORT=0` to run them.
+- `./scripts/export_html.sh` rebuilds the portable notebook using the checked-out Monarch source. Run `python browser/check_browser.py` with Playwright and Chromium installed to execute all labs. Native marimo validation writes to `build/native` by default.
 - `./scripts/zephyr_uv_run.sh pytest`: run Python tests and script-based test files.
 - `./scripts/zephyr_uv_run.sh ruff check .` and `./scripts/zephyr_uv_run.sh ruff format .`: lint and format code.
 
 ## Coding Style & Naming Conventions
-- Target Python 3.10+; use 4-space indentation and type hints for reusable code in `src/` and `scripts/`.
+- Target Python 3.11+; use 4-space indentation and type hints for reusable code in `src/` and `scripts/`.
 - Keep notebook filenames prefixed with ordered numbers (`01_`, `02_`, ...).
 - Prefer small, composable functions in `src/`; keep notebook cells focused on one concept.
 - Run `ruff check` and `ruff format` before opening a PR.

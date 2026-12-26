@@ -1,0 +1,595 @@
+"""Monarch Python actor frontend on a browser-local asyncio transport.
+
+Generate docs/monarch.py with port.py. Only that assembled file is executable.
+Processes here are logical slots in one interpreter. The backend uses cooperative
+mailboxes and message copies. No OS processes, native Hyperactor, GPU or RDMA.
+"""
+
+# This is a template. Imports, annotations and references to injected classes
+# are resolved in the assembled module by port.py.
+# ruff: noqa: F401, F821, UP035
+from __future__ import annotations
+
+import asyncio
+import contextvars
+import functools
+import inspect
+import itertools
+import logging
+import math
+import operator
+import random
+import sys
+from abc import ABC, abstractmethod
+from collections.abc import Mapping
+from copy import deepcopy
+from dataclasses import dataclass
+from pprint import pformat
+from textwrap import indent
+from traceback import TracebackException
+from types import ModuleType, SimpleNamespace
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    Awaitable,
+    Callable,
+    Concatenate,
+    Dict,
+    Generic,
+    Iterable,
+    Iterator,
+    List,
+    Literal,
+    Optional,
+    ParamSpec,
+    Protocol,
+    Self,
+    Sequence,
+    Tuple,
+    Type,
+    TypeVar,
+    Union,
+    cast,
+    overload,
+)
+from weakref import WeakSet
+
+# This file is also loaded with exec() in a dedicated Pyodide namespace.
+__name__ = "monarch.actor"
+actor = sys.modules[__name__] = ModuleType(__name__)
+monarch = sys.modules["monarch"] = ModuleType("monarch")
+monarch.actor = actor
+monarch.__version__ = "0.8.1+browser"
+
+P = ParamSpec("P")
+R = TypeVar("R")
+T = TypeVar("T")
+
+
+class MethodSpecifier:
+    class Init:
+        pass
+
+    @dataclass
+    class ReturnsResponse:
+        name: str
+
+    class ExplicitPort(ReturnsResponse):
+        pass
+
+
+class ActorKind:
+    SYNC = "sync"
+    ASYNC = "async"
+
+
+@dataclass
+class NDSlice:
+    offset: int
+    sizes: Sequence[int]
+    strides: Sequence[int]
+
+    def __len__(self):
+        return math.prod(self.sizes)
+
+    def nditem(self, coords):
+        if any(i < 0 or i >= n for i, n in zip(coords, self.sizes, strict=True)):
+            raise IndexError("index out of range")
+        return self.offset + sum(i * s for i, s in zip(coords, self.strides))
+
+
+class Extent(dict):
+    def __init__(self, labels, sizes):
+        super().__init__(zip(labels, sizes, strict=True))
+
+
+class Point(Mapping):
+    def __init__(self, rank, extent):
+        self.rank = rank
+        self.extent = extent
+        self._coords = {}
+        for key in reversed(extent):
+            rank, self._coords[key] = divmod(rank, extent[key])
+
+    def __len__(self):
+        return len(self.extent)
+
+    def size(self, label):
+        return self.extent[label]
+
+    def __iter__(self):
+        return iter(self.extent)
+
+    def __getitem__(self, key):
+        return self._coords[key]
+
+    def __repr__(self):
+        return "{" + ", ".join(f"{k!r}: {self[k]}/{self.size(k)}" for k in self) + "}"
+
+
+@dataclass
+class Shape:
+    labels: list[str]
+    ndslice: NDSlice
+
+    @classmethod
+    def dense(cls, dimensions):
+        sizes = list(dimensions.values())
+        if any(type(size) is not int or size < 1 for size in sizes):
+            raise ValueError("Each dimension must have a positive integer size")
+        strides = [math.prod(sizes[i + 1 :]) for i in range(len(sizes))]
+        return cls(list(dimensions), NDSlice(0, sizes, strides))
+
+    @property
+    def region(self):
+        return self
+
+    @property
+    def extent(self):
+        return Extent(self.labels, self.ndslice.sizes)
+
+    def __str__(self):
+        prefix = f"{self.ndslice.offset}+" if self.ndslice.offset else ""
+        return prefix + ",".join(
+            f"{label}={size}/{stride}"
+            for label, size, stride in zip(
+                self.labels, self.ndslice.sizes, self.ndslice.strides
+            )
+        )
+
+    def ranks(self):
+        for coords in itertools.product(*(range(n) for n in self.ndslice.sizes)):
+            yield self.ndslice.nditem(coords)
+
+    def at(self, label, index):
+        return self.select(label, index)
+
+    def select(self, label, selector):
+        axis = self.labels.index(label)
+        labels = list(self.labels)
+        sizes = list(self.ndslice.sizes)
+        strides = list(self.ndslice.strides)
+        stride = strides[axis]
+        if isinstance(selector, slice):
+            indices = range(sizes[axis])[selector]
+            if indices.step < 0:
+                raise ValueError("Negative strides are unsupported")
+            start = indices.start
+            sizes[axis] = len(indices)
+            strides[axis] *= indices.step
+        else:
+            start = operator.index(selector)
+            del labels[axis], sizes[axis], strides[axis]
+        return Shape(
+            labels, NDSlice(self.ndslice.offset + start * stride, sizes, strides)
+        )
+
+
+# INSERT MONARCH DEFINITIONS
+
+
+_FrontendValueMesh = ValueMesh
+
+
+class ValueMesh(_FrontendValueMesh):
+    """Supply the storage operations implemented by Rust in native Monarch."""
+
+    def __init__(self, shape, values):
+        self._view = shape
+        self._data = values
+
+    @property
+    def _shape(self):
+        return self._view
+
+    def __len__(self):
+        return len(self._data)
+
+    def get(self, rank):
+        return self._data[rank]
+
+    def values(self):
+        return iter(self._data)
+
+
+class Future(Generic[R]):
+    """Share an eager task without cancelling it when one waiter leaves."""
+
+    def __init__(self, task):
+        self._task = task
+        self._start = None
+
+    @classmethod
+    def _lazy(cls, start):
+        result = cls(None)
+        result._start = start
+        return result
+
+    def _observe(self):
+        if self._task is None:
+            self._task = asyncio.ensure_future(self._start())
+            self._start = None
+        return self._task
+
+    @classmethod
+    def _from_handle(cls, handle):
+        return cls(asyncio.ensure_future(handle))
+
+    def __await__(self):
+        return asyncio.shield(self._observe()).__await__()
+
+    def as_asyncio(self):
+        return asyncio.shield(self._observe())
+
+    def get(self, *args, **kwargs):
+        if not self._observe().done():
+            raise RuntimeError(
+                "Use await in the browser. Blocking would stop the event loop."
+            )
+        return self._task.result()
+
+
+class Port(Generic[R]):
+    def __init__(self, queue, once):
+        self._queue = queue
+        self._once = once
+        self._sent = False
+
+    def __deepcopy__(self, memo):
+        return self
+
+    def send(self, obj):
+        if self._once and self._sent:
+            raise RuntimeError("This one-shot port already sent its message")
+        self._queue.put_nowait(deepcopy(obj))
+        self._sent = True
+
+
+class PortReceiver(Generic[R]):
+    def __init__(self, queue):
+        self._queue = queue
+
+    def recv(self):
+        return Future._lazy(self._queue.get)
+
+
+class Channel(Generic[R]):
+    @staticmethod
+    def open(once=False):
+        queue = asyncio.Queue()
+        return Port(queue, once), PortReceiver(queue)
+
+
+def set_trace(callback):
+    global _trace
+    _trace = callback
+
+
+_trace = None
+_message_ids = itertools.count(1)
+_actor_ids = itertools.count(1)
+RootClientActor = SimpleNamespace(_hooks=ClientHooks())
+_context = contextvars.ContextVar("actor_context")
+
+
+def context():
+    return _context.get(_client)
+
+
+@dataclass
+class MeshFailure:
+    address: str
+    error: Exception
+
+    def report(self):
+        return f"{self.address}: {self.error}"
+
+
+async def _invoke(method, *args, **kwargs):
+    result = method(*args, **kwargs)
+    if inspect.isawaitable(result):
+        return await result
+    return result
+
+
+class _Mailbox:
+    """Each rank gets an independent serial queue, shared by all of its slices."""
+
+    def __init__(self, name, point, proc, Class, args, kwargs):
+        self.name = name
+        self.point = point
+        self.proc = proc
+        self.actor_id = f"browser://{name}/{next(_actor_ids)}"
+        self.owner = context().actor_instance
+        self.lock = asyncio.Lock()
+        self.stopped = False
+        self.actor = None
+        self._event("spawn", "", 0)
+        self.ready = asyncio.create_task(self._init(Class, *deepcopy((args, kwargs))))
+
+    def _as_rust(self):
+        return self
+
+    async def _hook(self, hook, arg):
+        token = _context.set(
+            SimpleNamespace(actor_instance=self, message_rank=self.point)
+        )
+        try:
+            return await _invoke(hook, arg)
+        finally:
+            _context.reset(token)
+
+    def _event(self, phase, method, message):
+        if _trace is not None:
+            _trace(
+                {
+                    "phase": phase,
+                    "actor": self.name,
+                    "rank": dict(self.point),
+                    "endpoint": method,
+                    "id": message,
+                }
+            )
+
+    async def _init(self, Class, args, kwargs):
+        _context.set(SimpleNamespace(actor_instance=self, message_rank=self.point))
+        try:
+            self.actor = Class(*args, **kwargs)
+        except Exception as exc:  # noqa: BLE001 - init failures go to the owner
+            await self.fail(exc)
+
+    async def fail(self, exc):
+        await self.stop(exc)
+        failure = MeshFailure(self.actor_id, exc)
+        owner = self.owner
+        while owner is not _client.actor_instance:
+            hook = getattr(owner.actor, "__supervise__", None)
+            if _is_user_override(hook) and await owner._hook(hook, failure):
+                return
+            await owner.stop(exc)
+            owner = owner.owner
+        token = _context.set(_client)
+        try:
+            if not await _invoke(RootClientActor._hooks.__supervise__, failure):
+                # A failed root is visible without killing the notebook kernel.
+                print("Unhandled supervision event:", failure.report(), file=sys.stderr)
+        finally:
+            _context.reset(token)
+
+    async def stop(self, exc=None):
+        if self.stopped:
+            return
+        self.stopped = True
+        hook = getattr(self.actor, "__cleanup__", None)
+        if _is_user_override(hook):
+            await self._hook(hook, exc)
+
+    async def dispatch(self, method, rank, message, args, kwargs, broadcast):
+        await self.ready
+        async with self.lock:
+            _context.set(SimpleNamespace(actor_instance=self, message_rank=rank))
+            self._event("start", method, message)
+            try:
+                if self.stopped:
+                    raise RuntimeError(f"{self.actor_id} is stopped")
+                fn = getattr(type(self.actor), method)._method
+                result = await _invoke(fn, self.actor, *args, **kwargs)
+                response = deepcopy(result) if not broadcast else None
+            except Exception as exc:
+                self._event("error", method, message)
+                error = ActorError(exc, f"Actor call {self.name}.{method} failed.")
+                if not broadcast:
+                    raise error from exc
+                await self.fail(error)
+            else:
+                self._event("reply", method, message)
+                return response
+
+
+class PythonActorMesh:
+    """Counterpart to the mesh handle used by upstream ActorMesh."""
+
+    def __init__(self, slots):
+        self.slots = slots
+
+    def new_with_region(self, region):
+        return PythonActorMesh({i: self.slots[i] for i in region.ranks()})
+
+    def actor_addrs(self):
+        return [slot.actor_id for slot in self.slots.values()]
+
+    async def initialized(self):
+        await asyncio.gather(*(slot.ready for slot in self.slots.values()))
+
+    async def stop(self, instance, reason):
+        await self.initialized()
+        await asyncio.gather(*(slot.stop() for slot in self.slots.values()))
+
+
+class ActorEndpoint:
+    def __init__(self, inner, method, shape, name, signature, proc_mesh, propagator):
+        self.inner = inner
+        self.method = method
+        self.shape = shape
+        self.signature = signature
+
+    def _dispatch(self, args, kwargs, *, choose=False, broadcast=False):
+        _check_endpoint_arguments(self.method, self.signature, args, kwargs)
+        slots = list(self.inner.slots.values())
+        extent = self.shape.extent
+        if choose:
+            slots = [random.choice(slots)]
+            extent = Extent([], [])
+        pending = []
+        for i, slot in enumerate(slots):
+            message = next(_message_ids)
+            slot._event("send", self.method.name, message)
+            coro = slot.dispatch(
+                self.method.name,
+                Point(i, extent),
+                message,
+                *deepcopy((args, kwargs)),
+                broadcast,
+            )
+            pending.append(asyncio.create_task(coro))
+        return pending
+
+    def call(self, *args, **kwargs):
+        tasks = self._dispatch(args, kwargs)
+
+        async def collect():
+            return ValueMesh(self.shape, await asyncio.gather(*tasks))
+
+        return Future._from_handle(collect())
+
+    def call_one(self, *args, **kwargs):
+        if len(self.inner.slots) != 1:
+            raise ValueError(
+                f"call_one requires exactly 1 actor, but mesh has {len(self.inner.slots)}"
+            )
+        return Future(self._dispatch(args, kwargs)[0])
+
+    def choose(self, *args, **kwargs):
+        return Future(self._dispatch(args, kwargs, choose=True)[0])
+
+    def broadcast(self, *args, **kwargs):
+        for task in self._dispatch(args, kwargs, broadcast=True):
+            _in_flight.add(task)
+            task.add_done_callback(_in_flight.discard)
+
+    def stream(self, *args, **kwargs):
+        tasks = self._dispatch(args, kwargs)
+        arrivals = asyncio.Queue()
+        for task in tasks:
+            task.add_done_callback(arrivals.put_nowait)
+
+        async def next_reply():
+            task = await arrivals.get()
+            return task.result()
+
+        return (Future._lazy(next_reply) for _ in tasks)
+
+
+_in_flight = set()
+
+
+class ProcMesh(MeshTrait):
+    def __init__(self, shape, slots=None):
+        self._shape = shape
+        # Kernel sessions may spawn new actors on every cell execution. Keep
+        # references alive via mesh handles, without pinning abandoned cells.
+        self._slots = (
+            slots if slots is not None else {i: WeakSet() for i in shape.ranks()}
+        )
+        self.host_mesh = HostMesh()
+
+    @property
+    def _ndslice(self):
+        return self._shape.ndslice
+
+    @property
+    def _labels(self):
+        return self._shape.labels
+
+    def _new_with_shape(self, shape):
+        return ProcMesh(shape, self._slots)
+
+    def spawn(self, name, Class, *args, **kwargs):
+        if any(rank not in self._slots for rank in self._shape.ranks()):
+            raise RuntimeError("Cannot spawn on a stopped process")
+        interface = _MeshInterface.of(Class)
+        if any(
+            isinstance(ep.specifier, MethodSpecifier.ExplicitPort)
+            for ep in interface.endpoints
+        ):
+            raise NotImplementedError(
+                "Use Channel.open() for explicit replies in the browser"
+            )
+        inspect.signature(Class).bind(*args, **kwargs)
+        slots = {}
+        shape = Shape.dense(self.sizes)
+        for i, rank in enumerate(self._shape.ranks()):
+            point = Point(i, shape.extent)
+            proc = self.slice(**point)
+            slot = _Mailbox(name, point, proc, Class, args, kwargs)
+            self._slots[rank].add(slot)
+            slots[i] = slot
+        return ActorMesh(interface, name, PythonActorMesh(slots), shape, self)
+
+    def stop(self):
+        async def close():
+            for rank in self._shape.ranks():
+                for slot in list(self._slots.pop(rank, ())):
+                    await slot.ready
+                    await slot.stop()
+
+        return Future._from_handle(close())
+
+
+class HostMesh:
+    def spawn_procs(self, per_host=None, *, name=None):
+        return ProcMesh(Shape.dense(per_host or {}))
+
+
+# References pass through the transport by identity. All other payloads copy
+# independently at send time, including nested lists and constructor arguments.
+def _keep_reference(self, memo):
+    return self
+
+
+ActorMesh.__deepcopy__ = _keep_reference
+ProcMesh.__deepcopy__ = _keep_reference
+_client = SimpleNamespace(
+    actor_instance=SimpleNamespace(
+        actor_id="browser://client",
+        proc=ProcMesh(Shape.dense({})),
+        _as_rust=lambda: None,
+    ),
+    message_rank=Point(0, Extent([], [])),
+)
+monarch.set_trace = set_trace
+actor.__all__ = (
+    "Actor",
+    "ActorError",
+    "Channel",
+    "ClientHooks",
+    "Endpoint",
+    "Future",
+    "HostMesh",
+    "MeshFailure",
+    "Point",
+    "Port",
+    "PortReceiver",
+    "ProcMesh",
+    "ValueMesh",
+    "context",
+    "current_actor_name",
+    "current_rank",
+    "current_size",
+    "endpoint",
+    "set_client_hooks",
+    "this_host",
+    "this_proc",
+)
+for _name in actor.__all__:
+    setattr(actor, _name, globals()[_name])
